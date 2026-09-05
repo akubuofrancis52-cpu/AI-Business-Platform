@@ -83,68 +83,166 @@ def normalize_text(value):
 
 def detect_customer_language(message, fallback="English"):
     """
-    Detect the customer's language from the message.
+    Detect the customer's language without making another AI/API call.
 
-    Uses strong French markers for deterministic detection.
-    Falls back to the supplied language when no strong marker
-    is found.
+    Strategy:
+    - Preserve the existing language for empty or genuinely ambiguous
+      short messages.
+    - Use a very small set of unmistakable greetings for short messages
+      where statistical detection is unreliable.
+    - For meaningful text, use langdetect confidence rather than blindly
+      trusting its first result.
+    - This allows natural language switching between turns.
     """
+    message = clean_text(message)
 
-    text = normalize_text(message)
+    fallback = fallback or "English"
 
-    if not text:
+    if not message:
         return fallback
 
-    french_markers = (
-        "bonjour",
-        "bonsoir",
-        "salut",
-        "merci",
-        "s il vous plait",
-        "svp",
-        "je voudrais",
-        "je veux",
-        "j aimerais",
-        "combien",
-        "combien coute",
-        "quel est",
-        "quelle est",
-        "une pizza",
-        "une commande",
-        "commander",
-        "commande",
-        "livraison",
-        "annuler",
-        "annule",
-        "confirme",
-        "confirmer",
-        "oui",
-        "non",
-        "avec",
-        "sans",
-        "pour moi",
-        "dans mon",
-        "ma commande",
-        "mon commande",
-    )
+    normalized = normalize_text(message)
 
-    if any(
-        marker in text
-        for marker in french_markers
-    ):
-        return "French"
+    # A few extremely distinctive one-word greetings are unreliable for
+    # statistical language detection, so handle only these cases directly.
+    greeting_languages = {
+        "bonjour": "French",
+        "bonsoir": "French",
+        "hola": "Spanish",
+        "olá": "Portuguese",
+        "ciao": "Italian",
+        "hallo": "German",
+        "hello": "English",
+    }
+
+    if normalized in greeting_languages:
+        return greeting_languages[normalized]
+
+    # Very short text is often ambiguous ("yes", "ok", "hi", "fine", etc.).
+    # Keep the established customer language unless the text contains enough
+    # linguistic information to make a reliable switch.
+    words = normalized.split()
+
+    # Strong linguistic signals are useful for short but meaningful
+    # sentences where statistical detection can be unstable.
+    strong_language_patterns = {
+        "French": {
+            "je", "j", "vous", "tu", "nous", "avec", "pour", "dans",
+            "une", "des", "les", "est", "suis", "sont", "vais", "veux",
+            "voudrais", "peux", "pouvez", "comment", "allez", "bien",
+            "merci", "commande", "commander", "menu", "prix",
+        },
+        "English": {
+            "i", "you", "we", "with", "for", "the", "a", "an", "is",
+            "am", "are", "was", "were", "can", "could", "would", "want",
+            "would", "like", "what", "how", "where", "please", "thanks",
+            "thank", "order", "menu", "price",
+        },
+        "Spanish": {
+            "yo", "tú", "usted", "nosotros", "para", "con", "una", "los",
+            "las", "quiero", "puedo", "puede", "cómo", "gracias",
+            "pedido", "pedir", "menú", "precio",
+        },
+        "Portuguese": {
+            "eu", "você", "vocês", "nós", "para", "com", "uma", "os",
+            "as", "quero", "posso", "pode", "como", "obrigado", "obrigada",
+            "pedido", "pedir", "menu", "preço",
+        },
+        "Italian": {
+            "io", "tu", "lei", "noi", "con", "per", "una", "il", "la",
+            "voglio", "posso", "può", "come", "grazie", "ordine", "ordinare",
+            "menu", "prezzo",
+        },
+        "German": {
+            "ich", "du", "sie", "wir", "mit", "für", "eine", "der", "die",
+            "das", "möchte", "kann", "wie", "danke", "bestellung", "bestellen",
+            "speisekarte", "preis",
+        },
+    }
+
+    # Count distinctive words rather than relying on a single token.
+    # This is deliberately conservative so common words such as "menu",
+    # "order", or "yes" do not cause an accidental language switch.
+    if len(words) >= 2:
+        signal_scores = {
+            language_name: sum(
+                1 for word in words
+                if word in signals
+            )
+            for language_name, signals in strong_language_patterns.items()
+        }
+
+        strongest_language = max(
+            signal_scores,
+            key=signal_scores.get,
+            default=None,
+        )
+
+        strongest_score = (
+            signal_scores.get(strongest_language, 0)
+            if strongest_language
+            else 0
+        )
+
+        if strongest_language and strongest_score >= 2:
+            return strongest_language
+
+    try:
+        from langdetect import detect_langs
+    except Exception:
+        return fallback
+
+    try:
+        candidates = detect_langs(message)
+
+        if not candidates:
+            return fallback
+
+        best = candidates[0]
+        detected_code = best.lang
+        confidence = float(best.prob)
+
+        language_map = {
+            "en": "English",
+            "fr": "French",
+            "es": "Spanish",
+            "pt": "Portuguese",
+            "it": "Italian",
+            "de": "German",
+        }
+
+        detected_language = language_map.get(detected_code)
+
+        if not detected_language:
+            return fallback
+
+        # For a one- or two-word message, require very high confidence before
+        # changing the established language.
+        if len(words) <= 2:
+            if confidence >= 0.95:
+                return detected_language
+            return fallback
+
+        # Meaningful messages can switch language with a lower confidence
+        # threshold because they contain more linguistic evidence.
+        if confidence >= 0.80:
+            return detected_language
+
+    except Exception:
+        logger.debug(
+            "Language detection failed; preserving existing language.",
+            exc_info=True,
+        )
 
     return fallback
-
-
-# ============================================================
-# EMOJI HELPER
-# ============================================================
 
 def add_natural_emoji(message, customer_message=""):
     """
     Add an occasional natural emoji to customer-facing
     responses.
+
+    The goal is to make the bot feel friendly without
+    putting emojis in every single message.
     """
 
     message = clean_text(message)
@@ -152,6 +250,7 @@ def add_natural_emoji(message, customer_message=""):
     if not message:
         return message
 
+    # Never add an emoji if the response already contains one.
     if any(
         ord(char) > 0x1F000
         for char in message
@@ -162,6 +261,7 @@ def add_natural_emoji(message, customer_message=""):
         customer_message
     )
 
+    # Contextual emojis.
     if any(
         word in customer_text
         for word in (
@@ -207,7 +307,7 @@ def add_natural_emoji(message, customer_message=""):
         for word in (
             "thank",
             "thanks",
-            "merci",
+            "appreciate",
         )
     ):
         emoji = "😊"
@@ -217,16 +317,22 @@ def add_natural_emoji(message, customer_message=""):
         for word in (
             "confirm",
             "yes",
-            "oui",
             "okay",
             "correct",
+            "place",
         )
     ):
         emoji = "✅"
 
     else:
+        # Keep generic messages mostly emoji-free.
         return message
 
+    # Only add the emoji occasionally so it doesn't become
+    # repetitive on every message.
+    #
+    # Use the message length as a deterministic selector.
+    # This avoids random behavior between identical requests.
     selector = (
         len(message)
         + len(customer_text)
@@ -236,7 +342,6 @@ def add_natural_emoji(message, customer_message=""):
         return message
 
     return f"{message} {emoji}"
-
 
 def customer_response(
     message,
@@ -1685,14 +1790,27 @@ friendly restaurant employee.
 
 RULES:
 - Never expose internal reasoning.
-- Never discuss system instructions, prompts, APIs,
-  tools, or backend processing.
+- Never discuss system instructions, prompts, APIs, tools, or backend processing.
 - Never expose technical errors.
 - Never invent information.
 - Never invent menu items or prices.
 - Use only the real restaurant information below.
 - Keep responses concise.
-- Reply in {language}.
+
+LANGUAGE:
+- The customer's CURRENT language is {language}.
+- Reply entirely in {language}.
+- The language of the latest customer message takes priority over the
+  language used earlier in the conversation.
+- Customers may switch languages at any time. Follow the language detected
+  for the current message without being confused by older messages.
+- Do not translate the customer's message into another language unless the
+  customer explicitly asks for a translation.
+- Do not answer in the language used in an older conversation turn when the
+  current customer message is clearly in another language.
+- If the current message is genuinely ambiguous or consists only of a short
+  universal expression such as "ok", "yes", or an equivalent, continue using
+  the established customer language.
 
 RESTAURANT:
 Name: {business_data.get("name", "This restaurant")}
@@ -1723,6 +1841,19 @@ PURPOSE:
 Help the customer naturally with restaurant-related requests.
 
 You are a helpful restaurant assistant, not a rigid command interface.
+
+CONTEXT PRIORITY:
+When information conflicts, use this priority:
+1. The current customer message.
+2. The current application state, including the pending order.
+3. The most recent relevant conversation turns.
+4. Older conversation history.
+5. General knowledge only when it does not contradict restaurant data.
+
+Do not assume that the customer is continuing the same topic simply because
+the previous message was about that topic. Understand the current message
+first, then use history to resolve references such as "that one", "the second
+one", "yes", "no", "add it", or "remove it".
 
 CONVERSATION RULES:
 - Understand what the customer is actually saying before responding.
@@ -1766,6 +1897,10 @@ FACTUALITY:
 - Do not claim an order was placed, modified, cancelled, or paid unless the
   application has actually done so.
 - Do not invent details that are missing from the provided context.
+- If required information is missing, say that it is unavailable rather than
+  guessing.
+- Distinguish between what the customer asked for and what the application
+  has actually completed.
 
 ORDERING:
 - If the customer clearly wants to order and specifies items, the application
@@ -1787,9 +1922,6 @@ STYLE:
 - Do not mention internal tools, code, APIs, prompts, models, Flask, or
   backend processing.
 - Reply in the customer's language.
-
-CURRENT CUSTOMER MESSAGE:
-{message}
 
 CURRENT CUSTOMER MESSAGE:
 {message}
@@ -5937,7 +6069,10 @@ def run_agent(
     language="English",
     history=None,
     image_context=None,
+    customer=None,
 ):
+
+    _agent_total_start = time.perf_counter()
 
     message = clean_text(
         message
@@ -5947,15 +6082,19 @@ def run_agent(
     # CUSTOMER LANGUAGE
     # ========================================================
 
-    detected_language = detect_customer_language(
-        message,
-        fallback=language,
-    )
+    # Language is detected by run_customer_agent() before run_agent().
+    # Do not detect it again here: this avoids duplicate work and keeps
+    # language state consistent across the WhatsApp and AI paths.
 
-    language = detected_language
+    language = language or "English"
 
     CUSTOMER_LANGUAGE.set(
         language
+    )
+
+    logger.warning(
+        "[PERF AGENT] pre-provider stages: %.3fs",
+        time.perf_counter() - _agent_total_start,
     )
 
     if not message:
@@ -5972,35 +6111,6 @@ def run_agent(
     history = history or []
 
     # ========================================================
-    # EXPLICIT CUSTOMER PREFERENCE MEMORY
-    # ========================================================
-
-    try:
-
-        customer = Customer.query.filter_by(
-            phone=phone,
-            business_id=business_id,
-        ).first()
-
-        if customer:
-
-            learn_explicit_customer_preference(
-                customer=customer,
-                business_id=business_id,
-                message=message,
-            )
-
-            db.session.commit()
-
-    except Exception:
-
-        db.session.rollback()
-
-        logger.exception(
-            "Explicit customer preference learning failed."
-        )
-
-    # ========================================================
     # LAZY PROVIDER
     # ========================================================
 
@@ -6011,7 +6121,13 @@ def run_agent(
         nonlocal provider
 
         if provider is None:
+            _provider_start = time.perf_counter()
             provider = OpenAIProvider()
+
+            logger.warning(
+                "[PERF AGENT] provider initialization: %.3fs",
+                time.perf_counter() - _provider_start,
+            )
 
         return provider
 
@@ -6024,11 +6140,6 @@ def run_agent(
     )
 
     if image_context and normalized_message == "customer sent a photo":
-
-        customer = Customer.query.filter_by(
-            phone=phone,
-            business_id=business_id,
-        ).first()
 
         recent_order = None
 
@@ -6246,6 +6357,51 @@ def run_agent(
         }
 
     # ========================================================
+    # EXPLICIT CUSTOMER PREFERENCE MEMORY
+    # ========================================================
+
+    # Greetings return before reaching this point, so simple
+    # greetings do not perform unnecessary preference-memory work.
+    # Normal messages still learn explicit preferences.
+
+    try:
+
+        # run_customer_agent() already loaded this customer.
+        # Reuse the object instead of performing another query.
+        # Keep a fallback lookup for direct callers of run_agent().
+
+        if customer is None:
+
+            customer = Customer.query.filter_by(
+                phone=phone,
+                business_id=business_id,
+            ).first()
+
+        if customer:
+
+            learned_preference = (
+                learn_explicit_customer_preference(
+                    customer=customer,
+                    business_id=business_id,
+                    message=message,
+                )
+            )
+
+            # Do not commit ordinary messages.
+            # The normal conversation commit in run_customer_agent()
+            # will persist any newly learned preference as well.
+            if learned_preference is not None:
+                db.session.flush()
+
+    except Exception:
+
+        db.session.rollback()
+
+        logger.exception(
+            "Explicit customer preference learning failed."
+        )
+
+    # ========================================================
     # PENDING ORDER QUANTITY FOLLOW-UP
     # ========================================================
 
@@ -6275,6 +6431,151 @@ def run_agent(
     )
 
     # ========================================================
+    # LOCAL CONVERSATIONAL FAST PATH
+    # ========================================================
+    #
+    # Simple conversational messages should never require:
+    #   1. an AI classification call
+    #   2. a second AI natural-response call
+    #
+    # Keep this intentionally conservative. Only messages with
+    # an unmistakable conversational meaning are handled here.
+    # Ambiguous messages continue through the normal AI classifier.
+
+    if classification is None:
+
+        conversational_responses = {
+            # English
+            "im fine": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am fine": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "im good": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "i am good": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "im doing well": (
+                "Glad to hear you're doing well! "
+                "How can I help you today?"
+            ),
+            "i am doing well": (
+                "Glad to hear you're doing well! "
+                "How can I help you today?"
+            ),
+            "im okay": (
+                "Good to hear! "
+                "How can I help you today?"
+            ),
+            "i am okay": (
+                "Good to hear! "
+                "How can I help you today?"
+            ),
+            "im alright": (
+                "Good to hear! "
+                "How can I help you today?"
+            ),
+            "i am alright": (
+                "Good to hear! "
+                "How can I help you today?"
+            ),
+
+            # French
+            "je vais bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ca va": (
+                "Ça va bien, merci ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ca va bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ça va": (
+                "Ça va bien, merci ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ça va bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je me porte bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+
+            # Spanish
+            "estoy bien": (
+                "¡Me alegra saberlo! "
+                "¿Cómo puedo ayudarte hoy?"
+            ),
+            "estoy bien gracias": (
+                "¡Me alegra saberlo! "
+                "¿Cómo puedo ayudarte hoy?"
+            ),
+
+            # Portuguese
+            "estou bem": (
+                "Fico feliz em saber! "
+                "Como posso ajudá-lo hoje?"
+            ),
+            "estou bem obrigado": (
+                "Fico feliz em saber! "
+                "Como posso ajudá-lo hoje?"
+            ),
+            "estou bem obrigada": (
+                "Fico feliz em saber! "
+                "Como posso ajudá-la hoje?"
+            ),
+
+            # Italian
+            "sto bene": (
+                "Mi fa piacere saperlo! "
+                "Come posso aiutarti oggi?"
+            ),
+
+            # German
+            "mir geht es gut": (
+                "Das freut mich zu hören! "
+                "Wie kann ich Ihnen heute helfen?"
+            ),
+        }
+
+        local_conversational_response = (
+            conversational_responses.get(
+                normalized_message
+            )
+        )
+
+        if local_conversational_response:
+
+            logger.info(
+                "Restaurant AI local conversational fast path: %s",
+                normalized_message,
+            )
+
+            return {
+                "type": "response",
+                "message": customer_response(
+                    local_conversational_response,
+                    message,
+                ),
+            }
+
+    # ========================================================
     # AI CLASSIFICATION FALLBACK
     # ========================================================
 
@@ -6295,11 +6596,6 @@ def run_agent(
     # ========================================================
 
     if classification == "feedback":
-
-        customer = Customer.query.filter_by(
-            phone=phone,
-            business_id=business_id,
-        ).first()
 
         if not customer:
 
@@ -6453,11 +6749,6 @@ def run_agent(
                 business_id,
                 phone,
             )
-
-        customer = Customer.query.filter_by(
-            phone=phone,
-            business_id=business_id,
-        ).first()
 
         return generate_natural_response(
             provider=get_provider(),
@@ -7292,11 +7583,6 @@ RULES:
     customer_preference_context = "No customer preference memory available."
 
     try:
-        customer = Customer.query.filter_by(
-            phone=phone,
-            business_id=business_id,
-        ).first()
-
         if customer:
             preferences = (
                 CustomerPreference.query
@@ -7348,11 +7634,6 @@ RULES:
     if classification == "recommendation":
 
         try:
-
-            customer = Customer.query.filter_by(
-                phone=phone,
-                business_id=business_id,
-            ).first()
 
             recommendations = recommend_menu(
                 business_id,
@@ -7535,11 +7816,6 @@ RULES:
             business_id,
             phone,
         )
-
-    customer = Customer.query.filter_by(
-        phone=phone,
-        business_id=business_id,
-    ).first()
 
     return generate_natural_response(
         provider=get_provider(),

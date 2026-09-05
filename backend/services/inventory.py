@@ -117,30 +117,168 @@ def filter_inventory_available_menu_items(menu_items, quantity=1):
     """
     Return menu items that are currently orderable.
 
-    Manual Menu.available=False items are already excluded by the
-    normal menu layer. For items with configured ingredient recipes,
-    also exclude items whose currently available inventory is
-    insufficient.
+    This is the bulk version of the inventory filter.
+
+    Instead of calling check_menu_item_stock() once per menu item,
+    load all recipes, ingredients, and active reservations in bulk,
+    then perform the availability calculations in Python.
 
     Items without configured inventory remain available.
     """
+
+    if not menu_items:
+        return []
+
+    requested_quantity = max(int(quantity), 1)
+
+    menu_ids = [
+        item.id
+        for item in menu_items
+        if item is not None
+    ]
+
+    if not menu_ids:
+        return []
+
+    # --------------------------------------------------------
+    # LOAD ALL MENU RECIPES IN ONE QUERY
+    # --------------------------------------------------------
+
+    recipe_rows = (
+        MenuIngredient.query
+        .filter(
+            MenuIngredient.menu_id.in_(menu_ids)
+        )
+        .all()
+    )
+
+    # Items without recipes have no configured inventory and
+    # therefore remain available.
+    if not recipe_rows:
+        return list(menu_items)
+
+    ingredient_ids = {
+        recipe.ingredient_id
+        for recipe in recipe_rows
+    }
+
+    # --------------------------------------------------------
+    # LOAD ALL INGREDIENTS IN ONE QUERY
+    # --------------------------------------------------------
+
+    ingredients = (
+        Ingredient.query
+        .filter(
+            Ingredient.id.in_(ingredient_ids)
+        )
+        .all()
+    )
+
+    ingredients_by_id = {
+        ingredient.id: ingredient
+        for ingredient in ingredients
+    }
+
+    # --------------------------------------------------------
+    # LOAD ACTIVE RESERVATIONS IN ONE GROUPED QUERY
+    # --------------------------------------------------------
+
+    reservation_rows = (
+        db.session.query(
+            InventoryReservation.ingredient_id,
+            db.func.coalesce(
+                db.func.sum(
+                    InventoryReservation.quantity_reserved
+                ),
+                0,
+            ),
+        )
+        .filter(
+            InventoryReservation.ingredient_id.in_(
+                ingredient_ids
+            ),
+            InventoryReservation.status.in_(
+                ACTIVE_RESERVATION_STATUSES
+            ),
+        )
+        .group_by(
+            InventoryReservation.ingredient_id
+        )
+        .all()
+    )
+
+    reserved_by_ingredient = {
+        ingredient_id: float(total or 0)
+        for ingredient_id, total in reservation_rows
+    }
+
+    # --------------------------------------------------------
+    # GROUP RECIPES BY MENU ITEM
+    # --------------------------------------------------------
+
+    recipes_by_menu = {}
+
+    for recipe in recipe_rows:
+        recipes_by_menu.setdefault(
+            recipe.menu_id,
+            [],
+        ).append(recipe)
+
+    # --------------------------------------------------------
+    # CALCULATE AVAILABILITY IN MEMORY
+    # --------------------------------------------------------
 
     filtered = []
 
     for item in menu_items:
 
-        result = check_menu_item_stock(
-            item.id,
-            quantity,
+        item_recipes = recipes_by_menu.get(
+            item.id
         )
 
-        if (
-            result.get("inventory_configured")
-            and not result.get("available")
-        ):
+        # No configured recipe means inventory does not
+        # restrict this menu item.
+        if not item_recipes:
+            filtered.append(item)
             continue
 
-        filtered.append(item)
+        item_available = True
+
+        for recipe in item_recipes:
+
+            ingredient = ingredients_by_id.get(
+                recipe.ingredient_id
+            )
+
+            if ingredient is None:
+                item_available = False
+                break
+
+            required = (
+                float(recipe.quantity_required)
+                * requested_quantity
+            )
+
+            reserved = reserved_by_ingredient.get(
+                ingredient.id,
+                0.0,
+            )
+
+            available_quantity = max(
+                float(ingredient.stock_quantity or 0)
+                - reserved,
+                0.0,
+            )
+
+            if (
+                not ingredient.active
+                or available_quantity < required
+            ):
+                item_available = False
+                break
+
+        if item_available:
+            filtered.append(item)
 
     return filtered
 
