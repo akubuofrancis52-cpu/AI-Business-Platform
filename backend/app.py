@@ -1,8 +1,12 @@
+from sqlalchemy import func, case, and_
+from sqlalchemy.orm import selectinload
 import os
 import re
 import time
 import requests
 from dotenv import load_dotenv
+from services.ai.agent import detect_customer_language
+from services.order_lifecycle import allowed_next_statuses, transition_order
 
 load_dotenv()
 
@@ -166,372 +170,6 @@ LANGUAGE_MAP = {
 }
 
 
-def detect_customer_language(
-    message,
-    fallback="English"
-):
-
-    if not message:
-        return fallback
-
-    text = str(message).strip()
-
-    if not text:
-        return fallback
-
-        # Common short messages and restaurant-related phrases.
-    short_phrases = {
-        # English
-        "hi": "English",
-        "hello": "English",
-        "hey": "English",
-        "good morning": "English",
-        "good afternoon": "English",
-        "good evening": "English",
-        "yes": "English",
-        "yeah": "English",
-        "yep": "English",
-        "please": "English",
-        "thanks": "English",
-        "thank you": "English",
-        "menu": "English",
-        "price": "English",
-        "prices": "English",
-        "how much": "English",
-        "order": "English",
-        "delivery": "English",
-        "do you deliver": "English",
-        "do you deliver?": "English",
-        "can you deliver": "English",
-        "can you deliver?": "English",
-        "do you offer delivery": "English",
-        "do you offer delivery?": "English",
-        "is there delivery": "English",
-        "is there delivery?": "English",
-        "where do you deliver": "English",
-        "where do you deliver?": "English",
-        "cancel": "English",
-
-        # French
-        "bonjour": "French",
-        "bonsoir": "French",
-        "bjr": "French",
-        "bsr": "French",
-        "re": "French",
-        "salut": "French",
-        "lut": "French",
-        "coucou": "French",
-        "cc": "French",
-        "yop": "French",
-        "yo": "French",
-        "wesh": "French",
-        "wesh la famille lt": "French",
-        "tfk": "French",
-        "sdk": "French",
-        "t'as la forme": "French",
-        "ta la forme": "French",
-        "tas la forme": "French",
-        "ça roule": "French",
-        "ca roule": "French",
-        "cv": "French",
-        "koi29": "French",
-        "merci": "French",
-        "s'il vous plaît": "French",
-        "s'il te plaît": "French",
-        "je veux": "French",
-        "je voudrais": "French",
-        "combien": "French",
-        "combien ça coûte": "French",
-        "prix": "French",
-        "commande": "French",
-        "commander": "French",
-        "livraison": "French",
-        "annuler": "French",
-        "oui": "French",
-        "non": "French",
-
-        # Spanish
-        "hola": "Spanish",
-        "buenos dias": "Spanish",
-        "buenas": "Spanish",
-        "gracias": "Spanish",
-        "por favor": "Spanish",
-        "quiero": "Spanish",
-        "cuanto": "Spanish",
-        "precio": "Spanish",
-        "pedido": "Spanish",
-        "entrega": "Spanish",
-
-        # Portuguese
-        "olá": "Portuguese",
-        "ola": "Portuguese",
-        "bom dia": "Portuguese",
-        "obrigado": "Portuguese",
-        "obrigada": "Portuguese",
-        "por favor": "Portuguese",
-        "quero": "Portuguese",
-        "quanto": "Portuguese",
-        "preço": "Portuguese",
-        "pedido": "Portuguese",
-
-        # Italian
-        "ciao": "Italian",
-        "buongiorno": "Italian",
-        "grazie": "Italian",
-        "per favore": "Italian",
-        "voglio": "Italian",
-        "quanto": "Italian",
-
-        # German
-        "hallo": "German",
-        "guten morgen": "German",
-        "gunten morgen": "German",
-        "danke": "German",
-        "bitte": "German",
-        "ich möchte": "German",
-        "wie viel": "German",
-    }
-
-    normalized = re.sub(
-        r"[-–—]",
-        " ",
-        text.lower()
-    )
-
-    normalized = re.sub(
-        r"[^\w\s]",
-        "",
-        normalized
-    )
-
-    normalized = " ".join(
-        normalized.split()
-    )
-
-    normalized = " ".join(
-        normalized.split()
-    )
-
-    if normalized in short_phrases:
-        return short_phrases[normalized]
-
-    # ========================================================
-    # COMMON MULTILINGUAL RESTAURANT PHRASES
-    # ========================================================
-
-    french_phrases = (
-        # Menu / browsing
-        "je peux voir",
-        "je voudrais voir",
-        "je veux voir",
-        "puis je voir",
-        "montre moi",
-        "montrez moi",
-        "donne moi",
-        "donnez moi",
-        "voir le menu",
-        "voir votre menu",
-        "voir ton menu",
-        "quel est le menu",
-        "qu est ce que vous avez",
-        "qu est ce qu il y a",
-        "que proposez vous",
-        "que servez vous",
-
-        # Ordering
-        "je voudrais",
-        "je veux",
-        "j'aimerais",
-        "j aimerais",
-        "jaimerais",
-        "je souhaite",
-        "je vais prendre",
-        "je prends",
-        "je peux avoir",
-        "je peux commander",
-        "je voudrais commander",
-        "je veux commander",
-        "je souhaite commander",
-        "donnez moi",
-        "donne moi",
-
-        # French quantity/order patterns
-        "un ",
-        "une ",
-        "deux ",
-        "trois ",
-        "quatre ",
-        "cinq ",
-        "six ",
-        "sept ",
-        "huit ",
-        "neuf ",
-        "dix ",
-
-        # Restaurant questions
-        "combien ça coûte",
-        "combien coute",
-        "avez vous",
-        "avez-vous",
-    )
-
-    english_phrases = (
-    "can i see",
-    "i want to see",
-    "i would like to see",
-    "i would like to order",
-    "i want to order",
-    "i would like a",
-    "i want a",
-    "i would like an",
-    "i want an",
-    "i'd like to order",
-    "i'd like a",
-    "i'd like an",
-    "can i order",
-    "can i have",
-    "can i get",
-    "i will have",
-    "i'll have",
-    "i am ordering",
-    "i'm ordering",
-    "show me",
-    "give me",
-    "what do you have",
-    "what do you serve",
-    "what is on the menu",
-    "what's on the menu",
-    "how much",
-)
-
-    spanish_phrases = (
-        "puedo ver",
-        "quiero ver",
-        "muestreme",
-        "muestrame",
-        "dame",
-        "que tienen",
-        "que tienen en el menu",
-    )
-
-    portuguese_phrases = (
-        "posso ver",
-        "quero ver",
-        "mostre",
-        "me mostre",
-        "me de",
-        "o que voces tem",
-    )
-
-    italian_phrases = (
-        "posso vedere",
-        "voglio vedere",
-        "mostrami",
-        "fammi vedere",
-        "cosa avete",
-    )
-
-    german_phrases = (
-        "kann ich",
-        "zeig mir",
-        "zeige mir",
-        "was habt ihr",
-        "was gibt es",
-    )
-
-    if any(
-        phrase in normalized
-        for phrase in french_phrases
-    ):
-        return "French"
-
-    if any(
-        phrase in normalized
-        for phrase in english_phrases
-    ):
-        return "English"
-
-    if any(
-        phrase in normalized
-        for phrase in spanish_phrases
-    ):
-        return "Spanish"
-
-    if any(
-        phrase in normalized
-        for phrase in portuguese_phrases
-    ):
-        return "Portuguese"
-
-    if any(
-        phrase in normalized
-        for phrase in italian_phrases
-    ):
-        return "Italian"
-
-    if any(
-        phrase in normalized
-        for phrase in german_phrases
-    ):
-        return "German"
-
-    # ========================================================
-    # FAST LOCAL FALLBACK
-    # ========================================================
-
-    # Keep the customer's current language for short or
-    # ambiguous messages. This avoids an expensive detector
-    # call on the normal WhatsApp response path.
-    if len(normalized.split()) <= 8:
-        return fallback
-
-    language_keywords = {
-        "French": (
-            "je ", "tu ", "vous ", "nous ", "avec ",
-            "pour ", "dans ", "sur ", "une ", "un ",
-            "des ", "les ", "est ", "sont ", "pas ",
-            "mais ", "merci ", "bonjour ", "commande ",
-            "livraison ", "voudrais ", "aimerais ",
-        ),
-        "Spanish": (
-            "yo ", "quiero ", "puedo ", "para ",
-            "con ", "una ", "uno ", "los ", "las ",
-            "gracias ", "hola ", "pedido ", "entrega ",
-        ),
-        "Portuguese": (
-            "eu ", "quero ", "posso ", "para ",
-            "com ", "uma ", "um ", "os ", "as ",
-            "obrigado ", "pedido ", "entrega ",
-        ),
-        "Italian": (
-            "io ", "voglio ", "posso ", "per ",
-            "con ", "una ", "uno ", "gli ", "le ",
-            "grazie ", "ordine ",
-        ),
-        "German": (
-            "ich ", "möchte ", "kann ", "für ",
-            "mit ", "eine ", "ein ", "die ",
-            "der ", "das ", "danke ",
-        ),
-    }
-
-    scores = {
-        language: sum(
-            normalized.count(keyword)
-            for keyword in keywords
-        )
-        for language, keywords in language_keywords.items()
-    }
-
-    best_language = max(
-        scores,
-        key=scores.get
-    )
-
-    if scores[best_language] >= 2:
-        return best_language
-
-    return fallback
 
 
 app = Flask(__name__)
@@ -1375,40 +1013,176 @@ def run_customer_agent(
 
         customer.language = detected_language
         
-    _rca_stage = time.perf_counter()
+    # ========================================================
+    # FAST GREETING / CONVERSATION HISTORY BYPASS
+    # ========================================================
+    #
+    # Deterministic greetings and simple conversational replies
+    # are handled locally by run_agent(). They do not need the
+    # customer's previous conversation history.
+    #
+    # This saves an unnecessary database query for messages such
+    # as "Hello", "Bonjour", "Je vais bien", and "I am fine".
 
-    previous_conversations = (
-        Conversation.query
-        .options(
-            load_only(
-                Conversation.message,
-                Conversation.response,
+    normalized_message = " ".join(
+        str(message or "").strip().lower().split()
+    )
+
+    fast_greetings = {
+        "hi",
+        "hello",
+        "hey",
+        "good morning",
+        "good afternoon",
+        "good evening",
+        "bonjour",
+        "bonsoir",
+        "salut",
+        "hola",
+        "olá",
+        "ciao",
+        "hallo",
+    }
+
+    fast_conversational = {
+        # English
+        "im fine",
+        "i am fine",
+        "im fine thank you",
+        "i am fine thank you",
+        "i'm fine thank you",
+        "im fine thanks",
+        "i am fine thanks",
+        "i'm fine thanks",
+        "im good",
+        "i am good",
+        "im doing fine",
+        "i am doing fine",
+        "im doing fine thank you",
+        "i am doing fine thank you",
+        "i'm doing fine thank you",
+        "im doing well",
+        "i am doing well",
+        "im okay",
+        "i am okay",
+        "im alright",
+        "i am alright",
+
+        # French
+        "je vais bien",
+        "je vais bien merci",
+        "je vais bien merci beaucoup",
+        "je vais tres bien",
+        "je vais très bien",
+        "je vais tres bien merci",
+        "je vais très bien merci",
+        "ca va",
+        "ça va",
+        "ca va bien",
+        "ça va bien",
+        "ca va tres bien",
+        "ça va très bien",
+        "ca va tres bien merci",
+        "ça va très bien merci",
+        "je me porte bien",
+        "je me porte tres bien",
+        "je me porte très bien",
+        "je me porte tres bien merci",
+        "je me porte très bien merci",
+
+        # Spanish
+        "estoy bien",
+        "estoy bien gracias",
+
+        # Portuguese
+        "estou bem",
+        "estou bem obrigado",
+        "estou bem obrigada",
+
+        # Italian
+        "sto bene",
+
+        # German
+        "mir geht es gut",
+    }
+
+    fast_greeting_variants = {
+        "bonjour comment puis-je vous aider",
+        "bonjour, comment puis-je vous aider",
+        "bonsoir comment puis-je vous aider",
+        "bonsoir, comment puis-je vous aider",
+        "salut comment puis-je vous aider",
+        "salut, comment puis-je vous aider",
+
+        "hello how can i help you",
+        "hello, how can i help you",
+        "hi how can i help you",
+        "hi, how can i help you",
+
+        "hola como puedo ayudarte",
+        "hola, como puedo ayudarte",
+
+        "ola como posso ajudar",
+        "olá, como posso ajudar",
+    }
+
+    fast_history_bypass = (
+        normalized_message in fast_greetings
+        or normalized_message in fast_conversational
+        or normalized_message in fast_greeting_variants
+    )
+
+    if fast_history_bypass:
+        history = []
+
+        if normalized_message in fast_greetings:
+            reason = "fast greeting"
+        elif normalized_message in fast_greeting_variants:
+            reason = "fast greeting variant"
+        else:
+            reason = "deterministic conversation"
+
+        app.logger.warning(
+            "[PERF RCA] conversation history: SKIPPED (%s)",
+            reason,
+        )
+
+    else:
+        _rca_stage = time.perf_counter()
+
+        previous_conversations = (
+            Conversation.query
+            .options(
+                load_only(
+                    Conversation.message,
+                    Conversation.response,
+                )
             )
+            .filter_by(
+                customer_id=customer.id
+            )
+            .order_by(
+                Conversation.id.desc()
+            )
+            .limit(10)
+            .all()
         )
-        .filter_by(
-            customer_id=customer.id
-        )
-        .order_by(
-            Conversation.id.desc()
-        )
-        .limit(10)
-        .all()
-    )
 
-    app.logger.warning(
-        "[PERF RCA] conversation history: %.3fs",
-        time.perf_counter() - _rca_stage,
-    )
-
-    history = [
-        {
-            "message": chat.message,
-            "response": chat.response
-        }
-        for chat in reversed(
-            previous_conversations
+        app.logger.warning(
+            "[PERF RCA] conversation history: %.3fs",
+            time.perf_counter() - _rca_stage,
         )
-    ]
+
+        history = [
+            {
+                "message": chat.message,
+                "response": chat.response
+            }
+            for chat in reversed(
+                previous_conversations
+            )
+        ]
+
     _rca_stage = time.perf_counter()
 
     result = run_agent(
@@ -1418,6 +1192,7 @@ def run_customer_agent(
         detected_language,
         history,
         image_context,
+        customer=customer,
     )
 
     app.logger.warning(
@@ -1896,7 +1671,15 @@ def demo_reset():
 
                 for order in demo_orders:
 
-                    order.status = "Cancelled"
+                    # Demo reset intentionally bypasses inventory
+                    # management because these are historical/demo
+                    # orders being reset as a group.
+                    transition_order(
+                        order,
+                        "Cancelled",
+                        reason="Demo session reset",
+                        manage_inventory=False,
+                    )
 
                     order.payment_status = (
                         "Unpaid"
@@ -2285,11 +2068,13 @@ def business_dashboard(
     ).first()
 
     if not business:
-
         return "Business not found", 404
 
     # --------------------------------------------------------
     # MENU
+    #
+    # The dashboard still receives the menu collection because
+    # the template uses it for the menu section.
     # --------------------------------------------------------
 
     menu_items = Menu.query.filter_by(
@@ -2297,165 +2082,312 @@ def business_dashboard(
     ).all()
 
     # --------------------------------------------------------
-    # ORDERS
+    # DASHBOARD AGGREGATES
+    #
+    # Consolidate the major order metrics into one PostgreSQL
+    # round trip. This is important for the production database
+    # because network/connection latency is much larger than the
+    # actual PostgreSQL execution time.
     # --------------------------------------------------------
 
-    orders = (
-        Order.query
-        .filter_by(
-            business_id=business.id
+    paid_order_filter = (
+        func.lower(
+            func.coalesce(
+                Order.payment_status,
+                "Unpaid"
+            )
+        ) == "paid"
+    )
+
+    aggregate_row = (
+        db.session.query(
+            func.count(Order.id).label(
+                "total_orders"
+            ),
+
+            (
+                db.session.query(
+                    func.count(Customer.id)
+                )
+                .filter(
+                    Customer.business_id == business.id
+                )
+                .scalar_subquery()
+            ).label(
+                "total_customers"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            paid_order_filter,
+                            Order.total_price
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "total_revenue"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            paid_order_filter,
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "paid_order_count"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                ~paid_order_filter,
+                                Order.status != "Cancelled"
+                            ),
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "unpaid_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Pending",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "pending_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Accepted",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "accepted_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Preparing",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "preparing_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Ready",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "ready_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Out for Delivery",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "out_for_delivery_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Delivered",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "delivered_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Completed",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "completed_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Rejected",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "rejected_orders"
+            ),
+
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            Order.status == "Cancelled",
+                            1
+                        ),
+                        else_=0
+                    )
+                ),
+                0
+            ).label(
+                "cancelled_orders"
+            ),
         )
-        .order_by(
-            Order.id.desc()
+        .filter(
+            Order.business_id == business.id
         )
-        .all()
+        .one()
     )
 
-    recent_orders = orders[:8]
-
-    # --------------------------------------------------------
-    # CUSTOMERS
-    # --------------------------------------------------------
-
-    customers = Customer.query.filter_by(
-        business_id=business.id
-    ).all()
-
-    # --------------------------------------------------------
-    # PAYMENT-AWARE ANALYTICS
-    # --------------------------------------------------------
-
-    paid_orders = paid_orders_for_business(
-        orders
+    total_orders = int(
+        aggregate_row.total_orders or 0
     )
 
-    total_orders = len(
-        orders
+    total_revenue = float(
+        aggregate_row.total_revenue or 0
     )
 
-    total_customers = len(
-        customers
+    paid_order_count = int(
+        aggregate_row.paid_order_count or 0
     )
 
-    total_revenue = sum(
-
-        float(
-            order.total_price or 0
-        )
-
-        for order in paid_orders
+    unpaid_orders = int(
+        aggregate_row.unpaid_orders or 0
     )
 
-    pending_orders = sum(
-        1
-        for order in orders
-        if order.status == "Pending"
+    pending_orders = int(
+        aggregate_row.pending_orders or 0
     )
 
-    preparing_orders = sum(
-        1
-        for order in orders
-        if order.status == "Preparing"
+    accepted_orders = int(
+        aggregate_row.accepted_orders or 0
     )
 
-    ready_orders = sum(
-        1
-        for order in orders
-        if order.status == "Ready"
+    preparing_orders = int(
+        aggregate_row.preparing_orders or 0
     )
 
-    completed_orders = sum(
-        1
-        for order in orders
-        if order.status == "Completed"
+    ready_orders = int(
+        aggregate_row.ready_orders or 0
     )
 
-    cancelled_orders = sum(
-        1
-        for order in orders
-        if order.status == "Cancelled"
+    out_for_delivery_orders = int(
+        aggregate_row.out_for_delivery_orders or 0
     )
 
-    unpaid_orders = sum(
-        1
-        for order in orders
-        if not is_order_paid(order)
-        and order.status != "Cancelled"
+    delivered_orders = int(
+        aggregate_row.delivered_orders or 0
     )
 
-    paid_order_count = len(
-        paid_orders
+    completed_orders = int(
+        aggregate_row.completed_orders or 0
     )
 
-    active_orders = (
-        pending_orders
-        + preparing_orders
-        + ready_orders
+    rejected_orders = int(
+        aggregate_row.rejected_orders or 0
+    )
+
+    cancelled_orders = int(
+        aggregate_row.cancelled_orders or 0
+    )
+
+    total_customers = int(
+        aggregate_row.total_customers or 0
     )
 
     average_order_value = (
-
         total_revenue / paid_order_count
-
         if paid_order_count
-
         else 0
     )
 
-    # --------------------------------------------------------
-    # TOP SELLING ITEMS
-    # --------------------------------------------------------
-
-    item_sales = {}
-
-    for order in paid_orders:
-
-        for item in order.items:
-
-            name = item.name
-
-            if name not in item_sales:
-
-                item_sales[name] = {
-
-                    "name": name,
-
-                    "quantity": 0,
-
-                    "revenue": 0
-                }
-
-            item_sales[name][
-                "quantity"
-            ] += int(
-                item.quantity or 0
-            )
-
-            item_sales[name][
-                "revenue"
-            ] += float(
-                item.subtotal or 0
-            )
-
-    top_items = sorted(
-
-        item_sales.values(),
-
-        key=lambda item:
-            item["quantity"],
-
-        reverse=True
-
-    )[:5]
+    # Active means the order is currently in the operational
+    # lifecycle and has not reached a terminal state.
+    active_orders = (
+        pending_orders
+        + accepted_orders
+        + preparing_orders
+        + ready_orders
+        + out_for_delivery_orders
+    )
 
     # --------------------------------------------------------
     # ORDER STATUS
     # --------------------------------------------------------
 
     order_status = {
-
         "Pending":
             pending_orders,
+
+        "Accepted":
+            accepted_orders,
 
         "Preparing":
             preparing_orders,
@@ -2463,18 +2395,157 @@ def business_dashboard(
         "Ready":
             ready_orders,
 
+        "Out for Delivery":
+            out_for_delivery_orders,
+
+        "Delivered":
+            delivered_orders,
+
         "Completed":
             completed_orders,
 
+        "Rejected":
+            rejected_orders,
+
         "Cancelled":
-            cancelled_orders
+            cancelled_orders,
+    }
+
+    # --------------------------------------------------------
+    # TOP SELLING ITEMS
+    #
+    # Aggregate directly from OrderItem rather than loading
+    # every paid order and every order.items collection.
+    # --------------------------------------------------------
+
+    top_item_rows = (
+        db.session.query(
+            OrderItem.name,
+            func.coalesce(
+                func.sum(
+                    OrderItem.quantity
+                ),
+                0
+            ).label("quantity"),
+            func.coalesce(
+                func.sum(
+                    OrderItem.subtotal
+                ),
+                0
+            ).label("revenue"),
+        )
+        .join(
+            Order,
+            Order.id == OrderItem.order_id
+        )
+        .filter(
+            Order.business_id == business.id,
+            paid_order_filter,
+        )
+        .group_by(
+            OrderItem.name
+        )
+        .order_by(
+            func.sum(
+                OrderItem.quantity
+            ).desc()
+        )
+        .limit(5)
+        .all()
+    )
+
+    top_items = [
+        {
+            "name": name,
+            "quantity": int(quantity or 0),
+            "revenue": float(revenue or 0),
+        }
+        for name, quantity, revenue in top_item_rows
+    ]
+
+    # --------------------------------------------------------
+    # ORDER STATUS
+    # --------------------------------------------------------
+
+    order_status = {
+        "Pending":
+            pending_orders,
+
+        "Accepted":
+            accepted_orders,
+
+        "Preparing":
+            preparing_orders,
+
+        "Ready":
+            ready_orders,
+
+        "Out for Delivery":
+            out_for_delivery_orders,
+
+        "Delivered":
+            delivered_orders,
+
+        "Completed":
+            completed_orders,
+
+        "Rejected":
+            rejected_orders,
+
+        "Cancelled":
+            cancelled_orders,
     }
 
     # --------------------------------------------------------
     # 7-DAY REVENUE
+    #
+    # One grouped SQL query replaces the previous Python loop
+    # that scanned every paid order seven separate times.
     # --------------------------------------------------------
 
     today = datetime.utcnow().date()
+
+    chart_start = (
+        today
+        - timedelta(days=6)
+    )
+
+    chart_start_datetime = datetime.combine(
+        chart_start,
+        datetime.min.time()
+    )
+
+    revenue_rows = (
+        db.session.query(
+            func.date(
+                Order.created_at
+            ).label("revenue_date"),
+            func.coalesce(
+                func.sum(
+                    Order.total_price
+                ),
+                0
+            ).label("revenue"),
+        )
+        .filter(
+            Order.business_id == business.id,
+            paid_order_filter,
+            Order.created_at >= chart_start_datetime,
+        )
+        .group_by(
+            func.date(
+                Order.created_at
+            )
+        )
+        .all()
+    )
+
+    revenue_by_date = {
+        row.revenue_date: float(
+            row.revenue or 0
+        )
+        for row in revenue_rows
+    }
 
     revenue_chart = []
 
@@ -2491,25 +2562,7 @@ def business_dashboard(
             )
         )
 
-        daily_revenue = 0
-
-        for order in paid_orders:
-
-            if not order.created_at:
-
-                continue
-
-            if (
-                order.created_at.date()
-                == chart_date
-            ):
-
-                daily_revenue += float(
-                    order.total_price or 0
-                )
-
         revenue_chart.append({
-
             "date":
                 chart_date.strftime("%a"),
 
@@ -2517,11 +2570,39 @@ def business_dashboard(
                 chart_date.strftime("%d %b"),
 
             "revenue":
-                daily_revenue
+                revenue_by_date.get(
+                    chart_date,
+                    0
+                ),
         })
 
-    return render_template(
+    # --------------------------------------------------------
+    # RECENT ORDERS
+    #
+    # Only the records actually displayed on the dashboard
+    # are loaded.
+    # --------------------------------------------------------
 
+    recent_orders = (
+        Order.query
+        .filter(
+            Order.business_id == business.id
+        )
+        .order_by(
+            Order.id.desc()
+        )
+        .limit(8)
+        .all()
+    )
+
+    # Preserve the existing template variable.
+    orders = recent_orders
+
+    # --------------------------------------------------------
+    # DASHBOARD
+    # --------------------------------------------------------
+
+    return render_template(
         "business_dashboard.html",
 
         business=business,
@@ -2532,7 +2613,10 @@ def business_dashboard(
 
         recent_orders=recent_orders,
 
-        customers=customers,
+        # Keep the existing variable for template compatibility.
+        # The complete customer collection is no longer required
+        # by the dashboard.
+        customers=[],
 
         total_orders=total_orders,
 
@@ -2541,6 +2625,8 @@ def business_dashboard(
         total_revenue=total_revenue,
 
         pending_orders=pending_orders,
+
+        accepted_orders=accepted_orders,
 
         preparing_orders=preparing_orders,
 
@@ -2564,9 +2650,8 @@ def business_dashboard(
 
         order_status=order_status,
 
-        revenue=total_revenue
+        revenue=total_revenue,
     )
-
 
 # ============================================================
 # MENU INTELLIGENCE API
@@ -2825,7 +2910,42 @@ def cancel_order(
             400
         )
 
-    order.status = "Cancelled"
+    reason = (
+        request.form.get(
+            "reason",
+            ""
+        ).strip()
+        or None
+    )
+
+    try:
+
+        from services.order_lifecycle import (
+            transition_order
+        )
+
+        transition_order(
+            order,
+            "Cancelled",
+            reason=reason,
+        )
+
+    except ValueError as exc:
+
+        db.session.rollback()
+
+        return str(exc), 400
+
+    except RuntimeError as exc:
+
+        db.session.rollback()
+
+        logger.exception(
+            "Order cancellation failed for order %s.",
+            order.id,
+        )
+
+        return str(exc), 500
 
     db.session.commit()
 
@@ -2860,16 +2980,208 @@ def view_orders(
 
         return "Business not found", 404
 
+    # --------------------------------------------------------
+    # PAGINATION
+    # --------------------------------------------------------
+    #
+    # The old implementation loaded every order belonging to
+    # the business. That becomes progressively slower as the
+    # restaurant grows.
+    #
+    # Keep the page intentionally small and database-driven.
+    # --------------------------------------------------------
+
+    try:
+        page = int(
+            request.args.get(
+                "page",
+                1
+            )
+        )
+    except (TypeError, ValueError):
+        page = 1
+
+    page = max(
+        page,
+        1
+    )
+
+    per_page = 20
+
+    # --------------------------------------------------------
+    # SQL-BASED COUNTS
+    # --------------------------------------------------------
+
+    status_rows = (
+        db.session.query(
+            Order.status,
+            func.count(Order.id)
+        )
+        .filter(
+            Order.business_id == business.id
+        )
+        .group_by(
+            Order.status
+        )
+        .all()
+    )
+
+    status_counts = {
+        status: count
+        for status, count in status_rows
+    }
+
+    total_orders = sum(
+        status_counts.values()
+    )
+
+    pending_orders = status_counts.get(
+        "Pending",
+        0
+    )
+
+    accepted_orders = status_counts.get(
+        "Accepted",
+        0
+    )
+
+    preparing_orders = status_counts.get(
+        "Preparing",
+        0
+    )
+
+    ready_orders = status_counts.get(
+        "Ready",
+        0
+    )
+
+    out_for_delivery_orders = status_counts.get(
+        "Out for Delivery",
+        0
+    )
+
+    delivered_orders = status_counts.get(
+        "Delivered",
+        0
+    )
+
+    rejected_orders = status_counts.get(
+        "Rejected",
+        0
+    )
+
+    cancelled_orders = status_counts.get(
+        "Cancelled",
+        0
+    )
+
+    completed_orders = status_counts.get(
+        "Completed",
+        0
+    )
+
+    active_orders = sum(
+        status_counts.get(status, 0)
+        for status in (
+            "Pending",
+            "Accepted",
+            "Preparing",
+            "Ready",
+            "Out for Delivery",
+        )
+    )
+
+    # --------------------------------------------------------
+    # PAYMENT COUNTS
+    # --------------------------------------------------------
+
+    payment_rows = (
+        db.session.query(
+            func.lower(
+                func.coalesce(
+                    Order.payment_status,
+                    "Unpaid"
+                )
+            ),
+            func.count(Order.id)
+        )
+        .filter(
+            Order.business_id == business.id
+        )
+        .group_by(
+            func.lower(
+                func.coalesce(
+                    Order.payment_status,
+                    "Unpaid"
+                )
+            )
+        )
+        .all()
+    )
+
+    payment_counts = {
+        status: count
+        for status, count in payment_rows
+    }
+
+    paid_count = payment_counts.get(
+        "paid",
+        0
+    )
+
+    unpaid_count = sum(
+        count
+        for status, count in payment_counts.items()
+        if status != "paid"
+    )
+
+    # --------------------------------------------------------
+    # PAGINATED ORDER QUERY
+    # --------------------------------------------------------
+    #
+    # selectinload(Order.items) prevents the template from
+    # issuing one extra query for every order card.
+    # --------------------------------------------------------
+
+    offset = (
+        page - 1
+    ) * per_page
+
     orders = (
         Order.query
-        .filter_by(
-            business_id=business.id
+        .options(
+            selectinload(
+                Order.items
+            )
+        )
+        .filter(
+            Order.business_id == business.id
         )
         .order_by(
             Order.id.desc()
         )
+        .offset(
+            offset
+        )
+        .limit(
+            per_page
+        )
         .all()
     )
+
+    total_pages = max(
+        1,
+        (
+            total_orders
+            + per_page
+            - 1
+        ) // per_page
+    )
+
+    if page > total_pages and total_orders:
+        return redirect(
+            f"/business/{business.id}/orders?page={total_pages}"
+        )
 
     return render_template(
 
@@ -2877,7 +3189,32 @@ def view_orders(
 
         business=business,
 
-        orders=orders
+        orders=orders,
+
+        # Pagination
+        page=page,
+        per_page=per_page,
+        total_orders=total_orders,
+        total_pages=total_pages,
+
+        # Status counts
+        pending_count=pending_orders,
+        accepted_count=accepted_orders,
+        preparing_count=preparing_orders,
+        ready_count=ready_orders,
+        out_for_delivery_count=out_for_delivery_orders,
+        delivered_count=delivered_orders,
+        rejected_count=rejected_orders,
+        cancelled_count=cancelled_orders,
+        completed_count=completed_orders,
+        active_orders=active_orders,
+
+        # Payment counts
+        paid_count=paid_count,
+        unpaid_count=unpaid_count,
+
+        # Lifecycle helper used by the template.
+        allowed_next_statuses=allowed_next_statuses,
     )
 
 
@@ -2923,96 +3260,61 @@ def update_order_status(
         ""
     ).strip()
 
-    allowed_statuses = {
+    reason = (
+        request.form.get(
+            "reason",
+            ""
+        ).strip()
+        or None
+    )
 
-        "Pending",
+    try:
 
-        "Preparing",
-
-        "Ready",
-
-        "Completed",
-
-        "Cancelled"
-    }
-
-    if new_status not in allowed_statuses:
-
-        return "Invalid order status.", 400
-
-    old_status = order.status
-
-    # Prevent inventory from being consumed/released twice
-    # or a terminal order from being moved backwards.
-    if old_status == "Completed" and new_status != "Completed":
-
-        return (
-            "Completed orders cannot be moved to another status.",
-            400,
+        from services.order_lifecycle import (
+            transition_order
         )
 
-    if old_status == "Cancelled" and new_status != "Cancelled":
-
-        return (
-            "Cancelled orders cannot be moved to another status.",
-            400,
+        result = transition_order(
+            order,
+            new_status,
+            reason=reason,
         )
 
-    # ==========================================
-    # INVENTORY STATE TRANSITION
-    # ==========================================
+    except ValueError as exc:
 
-    if new_status == "Completed" and old_status != "Completed":
+        db.session.rollback()
+
+        return str(exc), 400
+
+    except RuntimeError as exc:
+
+        db.session.rollback()
+
+        logger.exception(
+            "Order status transition failed for order %s.",
+            order.id,
+        )
+
+        return str(exc), 500
+
+    # Customer preference learning remains tied to the legacy
+    # Completed state. New orders use Delivered.
+    if (
+        result["changed"]
+        and new_status == "Completed"
+    ):
 
         try:
-            consume_inventory_for_order(order.id)
+
+            learn_customer_preferences_from_order(
+                order
+            )
 
         except Exception:
 
-            db.session.rollback()
-
             logger.exception(
-                "Inventory consumption failed for order %s.",
-                order.id,
-            )
-
-            return (
-                "Could not complete the order because "
-                "inventory could not be finalized.",
-                500,
-            )
-
-    elif new_status == "Cancelled" and old_status != "Cancelled":
-
-        try:
-            release_inventory_for_order(order.id)
-
-        except Exception:
-
-            db.session.rollback()
-
-            logger.exception(
-                "Inventory release failed for order %s.",
-                order.id,
-            )
-
-            return (
-                "Could not cancel the order because "
-                "inventory could not be released.",
-                500,
-            )
-
-    order.status = new_status
-
-    # Learn customer preferences only after the order is completed.
-    if new_status == "Completed":
-
-        try:
-            learn_customer_preferences_from_order(order)
-
-        except Exception:
-            logger.exception(
-                "Customer preference learning failed for order %s.",
+                "Customer preference learning failed "
+                "for order %s.",
                 order.id,
             )
 
@@ -3552,7 +3854,7 @@ def customers(
         .all()
     )
 
-    from sqlalchemy import func
+    from sqlalchemy import func, case, and_
 
     order_stats = db.session.query(
 
