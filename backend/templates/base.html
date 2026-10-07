@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        {% block title %}Botify AI{% endblock %}
+    </title>
+
+    <meta
+        name="description"
+        content="Botify turns customer conversations into orders, operations and repeat business through an AI assistant built for real businesses."
+    >
+
+    <meta
+        name="theme-color"
+        content="#faf9f7"
+    >
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet"
+    >
+
+    <!-- MAIN APPLICATION CSS -->
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='css/style.css') }}"
+    >
+
+    {% block extra_css %}{% endblock %}
+
+</head>
+
+<body class="app-body">
+
+    <!-- A skip link: keyboard users land on the content, not the nav. -->
+    <a class="skip-link" href="#main-content">
+        Skip to content
+    </a>
+
+
+    <!-- =========================
+         BACKGROUND
+    ========================== -->
+
+    <div class="background" aria-hidden="true">
+
+        <!--
+            The decorative floating circles and aurora blobs this
+            markup used to carry were removed. They painted three
+            more colour washes on top of an already-washed page and
+            had no accessible purpose. The atmosphere is now a
+            single low-alpha pair of radial gradients on
+            .background::before, plus one grain pass on ::after.
+        -->
+
+    </div>
+
+
+    <!-- =========================
+         NAVBAR
+    ========================== -->
+
+    <header class="app-header">
+
+        <nav class="app-nav" aria-label="Primary">
+
+            <a
+                href="{{ url_for('home') }}"
+                class="brand-lockup"
+            >
+
+                <div class="brand-mark" aria-hidden="true">
+                    B
+                </div>
+
+                <div class="brand-copy">
+
+                    <strong>
+                        botify
+                    </strong>
+
+                    <small>
+                        AI Platform
+                    </small>
+
+                </div>
+
+            </a>
+
+
+            <div class="nav-links">
+
+                <a href="{{ url_for('home') }}#platform" class="nav-link">
+                    Platform
+                </a>
+
+                <a href="{{ url_for('home') }}#features" class="nav-link">
+                    Features
+                </a>
+
+                <a href="{{ url_for('home') }}#operations" class="nav-link">
+                    Operations
+                </a>
+
+                <a href="{{ url_for('demo') }}" class="nav-link">
+                    Pricing
+                </a>
+
+                <a href="{{ url_for('about') }}" class="nav-link">
+                    Company
+                </a>
+
+            </div>
+
+
+            <div class="nav-actions">
+
+                {% if session.get("user_id") %}
+
+                    <a
+                        href="{{ url_for('dashboard') }}"
+                        class="nav-pill nav-pill-ghost"
+                    >
+                        Dashboard
+                    </a>
+
+                    <a
+                        href="{{ url_for('logout') }}"
+                        class="nav-pill nav-pill-dark"
+                    >
+                        Logout
+                    </a>
+
+                {% else %}
+
+                    {% if request.endpoint != "login" %}
+
+                    <a
+                        href="{{ url_for('login') }}"
+                        class="nav-pill nav-pill-ghost"
+                    >
+                        Login
+                    </a>
+
+                    {% endif %}
+
+                    {% if request.endpoint != "register" %}
+
+                    <a
+                        href="{{ url_for('register') }}"
+                        class="nav-pill nav-pill-dark"
+                    >
+                        Get Started
+                    </a>
+
+                    {% endif %}
+
+                {% endif %}
+
+                <button
+                    type="button"
+                    class="nav-toggle"
+                    aria-label="Open menu"
+                    aria-expanded="false"
+                    aria-controls="mobile-menu"
+                >
+                    <span class="nav-toggle-bars" aria-hidden="true">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </span>
+                </button>
+
+            </div>
+
+        </nav>
+
+
+        <!-- Mobile menu. Same destinations as the desktop nav,
+             at 48px touch targets. -->
+
+        <div class="nav-mobile" id="mobile-menu">
+
+            <a href="{{ url_for('home') }}#platform">
+                Platform
+            </a>
+
+            <a href="{{ url_for('home') }}#features">
+                Features
+            </a>
+
+            <a href="{{ url_for('home') }}#operations">
+                Operations
+            </a>
+
+            <a href="{{ url_for('demo') }}">
+                Pricing
+            </a>
+
+            <a href="{{ url_for('about') }}">
+                Company
+            </a>
+
+            <div class="nav-mobile-sep"></div>
+
+            {% if session.get("user_id") %}
+
+                <a
+                    href="{{ url_for('dashboard') }}"
+                    class="nav-pill nav-pill-ghost"
+                >
+                    Dashboard
+                </a>
+
+                <a
+                    href="{{ url_for('logout') }}"
+                    class="nav-pill nav-pill-dark"
+                >
+                    Logout
+                </a>
+
+            {% else %}
+
+                <a
+                    href="{{ url_for('login') }}"
+                    class="nav-pill nav-pill-ghost"
+                >
+                    Login
+                </a>
+
+                <a
+                    href="{{ url_for('register') }}"
+                    class="nav-pill nav-pill-dark"
+                >
+                    Get Started
+                </a>
+
+            {% endif %}
+
+        </div>
+
+    </header>
+
+
+    <!-- =========================
+         PAGE CONTENT
+    ========================== -->
+
+    <main class="page-content" id="main-content">
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% if messages %}
+
+            <div class="flash-container">
+
+                {% for category, message in messages %}
+
+                <div
+                    class="flash-message {{ category }}"
+                    role="status"
+                >
+                    {{ message }}
+                </div>
+
+                {% endfor %}
+
+            </div>
+
+            {% endif %}
+
+        {% endwith %}
+
+
+        {% block content %}{% endblock %}
+
+    </main>
+
+
+    <!-- =========================
+         PAGE LOADER
+    ========================== -->
+
+    <div
+        id="page-loader"
+        class="page-loader"
+        aria-hidden="true"
+    >
+
+        <div class="loader-box">
+
+            <div class="loader-logo">
+                B
+            </div>
+
+            <div class="loader-name">
+                botify
+            </div>
+
+            <div class="loader-bar">
+                <span></span>
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =========================
+         GLOBAL JAVASCRIPT
+    ========================== -->
+
+    <script>
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            function () {
+
+                document.body.classList.add("loaded");
+
+                const loader =
+                    document.getElementById("page-loader");
+
+                if (loader) {
+
+                    setTimeout(
+                        function () {
+
+                            loader.classList.add("hidden");
+
+                        },
+                        350
+                    );
+
+                }
+
+            }
+        );
+
+
+        /*
+         * Sticky navbar state.
+         *
+         * The header was position:sticky before, so this only
+         * adds the tighter scrolled treatment rather than
+         * controlling visibility.
+         */
+
+        (function () {
+
+            const nav = document.querySelector(".app-nav");
+
+            if (!nav) {
+                return;
+            }
+
+            const sync = function () {
+
+                document.body.classList.toggle(
+                    "nav-scrolled",
+                    window.scrollY > 12
+                );
+
+            };
+
+            sync();
+
+            window.addEventListener(
+                "scroll",
+                sync,
+                { passive: true }
+            );
+
+        })();
+
+
+        /*
+         * Mobile menu.
+         */
+
+        (function () {
+
+            const toggle =
+                document.querySelector(".nav-toggle");
+
+            const menu =
+                document.getElementById("mobile-menu");
+
+            if (!toggle || !menu) {
+                return;
+            }
+
+            const setOpen = function (open) {
+
+                document.body.classList.toggle(
+                    "nav-open",
+                    open
+                );
+
+                toggle.setAttribute(
+                    "aria-expanded",
+                    String(open)
+                );
+
+                toggle.setAttribute(
+                    "aria-label",
+                    open ? "Close menu" : "Open menu"
+                );
+
+            };
+
+            toggle.addEventListener(
+                "click",
+                function () {
+
+                    setOpen(
+                        !document.body.classList.contains(
+                            "nav-open"
+                        )
+                    );
+
+                }
+            );
+
+            /* Escape closes, and returns focus to the button. */
+
+            document.addEventListener(
+                "keydown",
+                function (event) {
+
+                    if (
+                        event.key === "Escape"
+                        && document.body.classList.contains("nav-open")
+                    ) {
+
+                        setOpen(false);
+
+                        toggle.focus();
+
+                    }
+
+                }
+            );
+
+            /* Following a link should not leave the menu open
+               behind the next page. */
+
+            menu.addEventListener(
+                "click",
+                function (event) {
+
+                    if (event.target.closest("a")) {
+
+                        setOpen(false);
+
+                    }
+
+                }
+            );
+
+        })();
+
+
+        /*
+         * Prevent double-submit.
+         */
+
+        document.addEventListener(
+            "submit",
+            function (event) {
+
+                const form = event.target;
+
+                if (!form.matches("form")) {
+                    return;
+                }
+
+                const submitButton =
+                    form.querySelector(
+                        'button[type="submit"]'
+                    );
+
+                if (!submitButton) {
+                    return;
+                }
+
+                setTimeout(
+                    function () {
+
+                        submitButton.disabled = true;
+
+                        submitButton.dataset.originalText =
+                            submitButton.innerHTML;
+
+                        submitButton.innerHTML =
+                            "Processing...";
+
+                    },
+                    10
+                );
+
+            }
+        );
+
+    </script>
+
+
+    {% block scripts %}{% endblock %}
+
+</body>
+</html>

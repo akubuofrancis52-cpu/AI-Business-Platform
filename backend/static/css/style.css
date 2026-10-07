@@ -1,0 +1,40 @@
+/* =========================================================
+   BOTIFY — STYLESHEET ENTRY POINT
+
+   Every template loads this one file. Load order is the
+   cascade order, so it goes:
+
+       1. variables.css  the token layer
+       2. saas_frontend  reset + shared surfaces (nav, buttons,
+                         cards, forms, tables, dashboard)
+       3. domain layers  the pages that own their own look
+       4. landing        the marketing page, last so it can
+                         rely on everything being defined
+
+   This file used to also carry a second copy of the reset, a
+   body rule, and ~600 lines of page styling that competed with
+   the layers below it. Those were the reason the old frontend
+   needed !important on nearly every declaration: its own rules
+   were landing *after* the imported ones and winning. It is now
+   only the entry point.
+========================================================= */
+
+/* ---- 1. tokens ---- */
+
+@import url("variables.css");
+
+/* ---- 2. shared surface layer ---- */
+
+@import url("saas_frontend.css");
+
+/* ---- 3. domain layers ---- */
+
+@import url("auth.css");
+@import url("ai_surfaces.css");
+@import url("support.css");
+@import url("station.css");
+@import url("demo.css");
+
+/* ---- 4. marketing ---- */
+
+@import url("landing.css");

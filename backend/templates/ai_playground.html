@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}AI Playground • {{ business.name }}{% endblock %}
+{% block content %}
+<div class="ai-page premium-ai-page">
+    <div class="ai-shell" id="aiShell" data-business-id="{{ business.id }}">
+        <section class="ai-card glass-deep shadow-float ai-card-premium motion-page">
+            <header class="ai-header">
+                <div class="ai-brand">
+                    <div class="ai-avatar-large">AI</div>
+                    <div class="ai-title-wrap"><h1 class="ai-title">{{ business.name }} AI</h1><div class="ai-subtitle">Customer conversation simulator</div></div>
+                </div>
+                <div class="ai-header-right"><div class="ai-agent-badge"><span class="ai-agent-dot"></span><span>Agent Ready</span></div><div class="ai-status"><span class="ai-status-dot"></span>Online</div></div>
+            </header>
+
+            <div class="ai-content">
+                <div class="ai-intro glass tint-sky ai-intro-orbit"><div><span class="eyebrow-pill"><span class="eyebrow-dot sky"></span>Live AI playground</span><h2>Test the way your customers will talk to your business.</h2><p>Send realistic customer messages and watch your assistant use your business context, menu and conversation history.</p></div><div class="ai-intro-stat"><strong>AI</strong><span>Context aware</span></div></div>
+
+                <div class="quick-actions ai-quick-actions">
+                    <button type="button" class="quick-chip" onclick="sendQuickMessage('What do you recommend today?')">What do you recommend?</button>
+                    <button type="button" class="quick-chip" onclick="sendQuickMessage('What is on the menu?')">Show the menu</button>
+                    <button type="button" class="quick-chip" onclick="sendQuickMessage('I want to place an order.')">Place an order</button>
+                    <button type="button" class="quick-chip" onclick="sendQuickMessage('What are your opening hours?')">Opening hours</button>
+                    <button type="button" class="quick-chip" onclick="sendQuickMessage('Do you offer delivery?')">Delivery</button>
+                </div>
+
+                <div class="agent-actions" id="agentActions">
+                    <button type="button" class="agent-action-btn" data-agent-action="open_dashboard">Dashboard</button>
+                    <button type="button" class="agent-action-btn" data-agent-action="open_orders">Orders</button>
+                    <button type="button" class="agent-action-btn" data-agent-action="open_customers">Customers</button>
+                    <button type="button" class="agent-action-btn" data-agent-action="open_menu">Menu</button>
+                    <button type="button" class="agent-action-btn" data-agent-action="open_settings">Settings</button>
+                </div>
+
+                <div class="chat-layout">
+                    <div class="chat-panel">
+                        <div class="messages" id="messages">
+                            {% if response %}
+                                <div class="message-row user"><div class="message"><div class="message-avatar user-avatar">YOU</div><div><div class="bubble user-bubble">{{ request.form.get('message', '') }}</div><div class="message-time">Just now</div></div></div></div>
+                                <div class="message-row ai"><div class="message"><div class="message-avatar">AI</div><div><div class="bubble">{{ response }}</div><div class="message-time">Just now</div></div></div></div>
+                            {% else %}
+                                <div class="chat-empty-state">
+                                    <div class="chat-empty-icon">AI</div>
+                                    <span class="eyebrow-pill centered"><span class="eyebrow-dot mint"></span>Ready to test</span>
+                                    <h3>Welcome to {{ business.name }} AI</h3>
+                                    <p>Your assistant is ready for menu questions, recommendations, customer support and order requests.</p>
+                                    <div class="empty-capabilities"><span>Menu intelligence</span><span>Order assistance</span><span>Conversation memory</span><span>Customer support</span></div>
+                                </div>
+                            {% endif %}
+                            <div class="message-row ai" id="typing" style="display:none"><div class="message"><div class="message-avatar">AI</div><div><div class="typing-bubble"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div></div></div>
+                        </div>
+
+                        <div class="composer-card glass">
+                            <form id="chatForm">
+                                <div class="composer-topline"><label class="composer-label" for="phoneInput">Customer phone</label><span>Used to keep the customer context consistent</span></div>
+                                <input type="text" class="form-control phone-input premium-input" name="phone" id="phoneInput" value="{{ request.form.get('phone', '') }}" placeholder="+229 01 XX XX XX XX" required>
+                                <label class="composer-label" for="messageBox">Message</label>
+                                <div class="composer-row"><textarea name="message" id="messageBox" class="form-control message-input premium-input" placeholder="Write a realistic customer message…" rows="2" required></textarea><button class="send-button btn-dark" id="sendButton" type="submit" aria-label="Send message"><span>↑</span></button></div>
+                            </form>
+                        </div>
+                        <div class="bottom-actions"><a href="/business/{{ business.id }}" class="btn-glass">← Dashboard</a><a href="/business/{{ business.id }}/ai-order" class="btn-dark">AI Order Demo →</a></div>
+                    </div>
+
+                    <aside class="side-card glass">
+                        <div class="side-card-head"><span class="eyebrow-pill"><span class="eyebrow-dot peach"></span>Capabilities</span><span class="side-live-dot"></span></div>
+                        <h2 class="side-title">What the agent can do</h2>
+                        <div class="side-item"><div class="side-icon peach">01</div><div><strong>Menu intelligence</strong><span>Answers questions using your restaurant menu.</span></div></div>
+                        <div class="side-item"><div class="side-icon sky">02</div><div><strong>Conversation memory</strong><span>Keeps recent customer conversations available.</span></div></div>
+                        <div class="side-item"><div class="side-icon mint">03</div><div><strong>Order assistance</strong><span>Helps guide customers through an order.</span></div></div>
+                        <div class="side-item"><div class="side-icon sky">04</div><div><strong>Customer language</strong><span>Uses the language stored for the customer.</span></div></div>
+                        <div class="side-item"><div class="side-icon peach">05</div><div><strong>Customer support</strong><span>Handles general restaurant questions naturally.</span></div></div>
+                    </aside>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script>
+const aiShell=document.getElementById("aiShell"),businessId=aiShell?aiShell.dataset.businessId:"";
+const chatForm=document.getElementById("chatForm"),messageBox=document.getElementById("messageBox"),phoneInput=document.getElementById("phoneInput"),sendButton=document.getElementById("sendButton"),messages=document.getElementById("messages"),typing=document.getElementById("typing");
+function scrollMessages(){if(!messages)return;requestAnimationFrame(()=>messages.scrollTop=messages.scrollHeight)}
+function escapeHtml(value){const div=document.createElement("div");div.textContent=value??"";return div.innerHTML}
+function addMessage(role,content,timeText="Just now"){if(!messages)return;const row=document.createElement("div");row.className=`message-row ${role}`;const avatar=role==="user"?"YOU":"AI";row.innerHTML=`<div class="message"><div class="message-avatar ${role==="user"?'user-avatar':''}">${avatar}</div><div><div class="bubble ${role==="user"?'user-bubble':''}">${escapeHtml(content)}</div><div class="message-time">${escapeHtml(timeText)}</div></div></div>`;messages.appendChild(row);scrollMessages()}
+function showTyping(){if(typing)typing.style.display="flex";scrollMessages()}
+function hideTyping(){if(typing)typing.style.display="none"}
+function setSending(isSending){if(!sendButton)return;sendButton.disabled=isSending;sendButton.innerHTML=isSending?"…":"<span>↑</span>"}
+function setAgentStatus(text){const badge=document.querySelector(".ai-agent-badge span:last-child");if(badge)badge.textContent=text}
+function handleAgentAction(result){if(!result||result.type!=="frontend_action")return false;const routes={open_dashboard:`/business/${businessId}`,open_orders:`/business/${businessId}/orders`,open_customers:`/business/${businessId}/customers`,open_menu:`/business/${businessId}/menu/create`,open_ai:`/business/${businessId}/ai`,open_settings:`/business/${businessId}/settings`};const url=routes[result.action];if(url){window.location.href=url;return true}return false}
+async function sendMessage(messageOverride=null){const message=(messageOverride??messageBox?.value??"").trim(),phone=(phoneInput?.value??"").trim();if(!message){messageBox?.focus();return}if(!phone){phoneInput?.focus();return}if(!businessId){addMessage("ai","I couldn't determine which business this chat belongs to.");return}addMessage("user",message);if(messageBox)messageBox.value="";showTyping();setSending(true);setAgentStatus("Agent Working");try{const response=await fetch("/api/agent/chat",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},credentials:"same-origin",body:JSON.stringify({business_id:Number(businessId),phone:phone,message:message})});let data=null;try{data=await response.json()}catch{data=null}if(!response.ok||!data)throw new Error(data?.error||data?.message||"The AI request failed.");if(data.message)addMessage("ai",data.message);else if(data.type==="frontend_action")addMessage("ai","Done.");else addMessage("ai","The agent completed the request.");if(data.type==="frontend_action")setTimeout(()=>handleAgentAction(data),250)}catch(error){addMessage("ai",error?.message||"I couldn't connect to the AI agent. Please try again.")}finally{hideTyping();setSending(false);setAgentStatus("Agent Ready");messageBox?.focus();scrollMessages()}}
+function sendQuickMessage(message){sendMessage(message)}
+if(chatForm)chatForm.addEventListener("submit",e=>{e.preventDefault();sendMessage()});
+if(messageBox)messageBox.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}});
+document.querySelectorAll("[data-agent-action]").forEach(button=>button.addEventListener("click",()=>handleAgentAction({type:"frontend_action",action:button.dataset.agentAction})));
+if(messages)requestAnimationFrame(()=>messages.scrollTop=messages.scrollHeight);
+</script>
+{% if frontend_action %}<script>document.addEventListener("DOMContentLoaded",function(){handleAgentAction({type:"frontend_action",action:{{ frontend_action|tojson }}})});</script>{% endif %}
+{% endblock %}

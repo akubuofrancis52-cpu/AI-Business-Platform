@@ -1,0 +1,358 @@
+/* =========================================================
+   BOTIFY — PUBLIC DEMO
+
+   Extracted from an inline <style> block in demo.html. That
+   block re-declared * a full reset, forced body to a centred
+   flex column, and set its own greys, which fought the shared
+   layer: on this page the base font and box model were coming
+   from two places at once.
+
+   The chat geometry is unchanged. The colour, type and surface
+   now come from tokens like every other page.
+========================================================= */
+
+/* ---- Frame ---- */
+
+.app {
+    width: min(760px, 100%);
+    height: min(820px, calc(100vh - 48px));
+
+    display: flex;
+    flex-direction: column;
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+
+    box-shadow: var(--shadow-xl);
+}
+
+/* ---- Header ---- */
+
+.header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.restaurant {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.avatar {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+
+    display: grid;
+    place-items: center;
+
+    border-radius: var(--radius-md);
+    background: var(--surface-inverse);
+    color: #fff;
+
+    font-size: var(--text-lead);
+    font-weight: var(--weight-bold);
+}
+
+.restaurant-info { min-width: 0; }
+
+.restaurant-name {
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: var(--weight-bold);
+
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.restaurant-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+
+    color: var(--slate2);
+    font-size: var(--text-meta);
+}
+
+.status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 0 0 auto;
+}
+
+.reset-button {
+    min-height: 38px;
+    padding: 0 var(--space-4);
+
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--slate2);
+
+    font-size: var(--text-meta);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+
+    transition: var(--transition);
+}
+
+.reset-button:hover {
+    background: var(--surface-subtle);
+    border-color: var(--ink);
+    color: var(--ink);
+}
+
+/* ---- Transcript ---- */
+
+.messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    padding: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+
+    background: var(--surface-subtle);
+    scroll-behavior: smooth;
+}
+
+.messages::-webkit-scrollbar { width: 7px; }
+.messages::-webkit-scrollbar-track { background: transparent; }
+.messages::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: var(--radius-pill);
+}
+
+/* ---- Bubbles ---- */
+
+.message {
+    max-width: min(82%, 600px);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
+
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.message p { margin: 0 0 var(--space-3); }
+.message p:last-child { margin-bottom: 0; }
+.message ul { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
+.message li { margin-bottom: var(--space-2); line-height: 1.55; }
+.message li:last-child { margin-bottom: 0; }
+
+.assistant {
+    align-self: flex-start;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-bottom-left-radius: var(--radius-sm);
+}
+
+.user {
+    align-self: flex-end;
+    background: var(--surface-inverse);
+    color: #fff;
+    border-bottom-right-radius: var(--radius-sm);
+}
+
+.typing {
+    display: none;
+    align-self: flex-start;
+
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+
+    color: var(--muted);
+    font-size: var(--text-meta);
+}
+
+/* ---- Composer ---- */
+
+.composer {
+    flex: 0 0 auto;
+    padding: var(--space-4);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.composer-inner {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+
+    padding: var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+
+    transition: var(--transition);
+}
+
+.composer-inner:focus-within {
+    border-color: var(--ink);
+    background: var(--surface);
+    box-shadow: var(--focus-ring);
+}
+
+.message-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 44px;
+
+    border: 0 !important;
+    outline: none;
+    background: transparent !important;
+    padding: 0 var(--space-3);
+    box-shadow: none !important;
+
+    color: var(--ink);
+    font-size: var(--text-sm);
+}
+
+.message-input::placeholder { color: var(--muted); }
+
+.send-button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+
+    display: grid;
+    place-items: center;
+
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--surface-inverse);
+    color: #fff;
+
+    font-size: var(--text-lead);
+    cursor: pointer;
+
+    transition: var(--transition);
+}
+
+.send-button:hover { background: var(--primary-hover); }
+.send-button:active { transform: scale(0.96); }
+
+.send-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* ---- Welcome ---- */
+
+.welcome {
+    width: min(520px, 100%);
+    margin: auto;
+    text-align: center;
+    padding: var(--space-7) var(--space-3);
+}
+
+.welcome-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto var(--space-4);
+
+    display: grid;
+    place-items: center;
+
+    border-radius: var(--radius-lg);
+    background: var(--surface-inverse);
+    color: #fff;
+
+    font-size: var(--text-title);
+    font-weight: var(--weight-bold);
+}
+
+.welcome h1 {
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-title);
+    letter-spacing: var(--tracking-heading);
+}
+
+.welcome p {
+    margin: 0;
+    color: var(--slate2);
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
+}
+
+/* =========================================================
+   RESPONSIVE
+
+   On mobile this is a full-bleed phone view: no card, no
+   page padding, viewport-height chat.
+========================================================= */
+
+@media (max-width: 700px) {
+    body.app-body {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .app {
+        width: 100%;
+        height: 100dvh;
+        min-height: 0;
+
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .header { padding: var(--space-4); }
+    .avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-sm);
+    }
+
+    .messages { padding: var(--space-5) var(--space-4); }
+    .message { max-width: 90%; }
+
+    .composer { padding: var(--space-3); }
+    .composer-inner { border-radius: var(--radius-md); }
+
+    .send-button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .welcome { padding: var(--space-6) var(--space-2); }
+}
+
+@media (max-width: 380px) {
+    .messages { padding-inline: var(--space-3); }
+    .message { max-width: 94%; }
+}

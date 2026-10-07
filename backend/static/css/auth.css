@@ -1,0 +1,313 @@
+/* =========================================================
+   BOTIFY — AUTHENTICATION SURFACES
+
+   Split-panel sign in and register. The visual side is a dark
+   panel so the two halves of the composition contrast rather
+   than blending into one washed-out card.
+========================================================= */
+
+.auth-page-premium {
+    min-height: calc(100vh - 88px);
+    display: grid;
+    place-items: center;
+    padding: var(--space-8) var(--gutter) var(--space-9);
+}
+
+.auth-shell-centered {
+    width: min(1000px, 100%);
+    margin: 0 auto;
+}
+
+.auth-register-shell {
+    width: min(1000px, 100%);
+    margin: 0 auto;
+}
+
+.auth-card-modern {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 600px;
+
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-xl);
+}
+
+/* ---- Left: the visual panel ---- */
+
+.auth-visual {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--space-6);
+
+    padding: var(--space-7);
+
+    background: var(--surface-inverse);
+    color: rgba(255,255,255,.72);
+    overflow: hidden;
+}
+
+/* One restrained wash, bottom-left. */
+.auth-visual::after {
+    content: "";
+    position: absolute;
+    width: 420px;
+    height: 420px;
+    left: -160px;
+    bottom: -180px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(108, 154, 224, 0.28),
+        transparent 68%
+    );
+    pointer-events: none;
+}
+
+.auth-visual-register::after {
+    background: radial-gradient(
+        circle,
+        rgba(240, 168, 131, 0.26),
+        transparent 68%
+    );
+}
+
+.auth-visual-top,
+.auth-visual-footer {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+
+    font-size: var(--text-eyebrow);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-eyebrow);
+    text-transform: uppercase;
+    color: rgba(255,255,255,.5);
+}
+
+.mini-live {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: rgba(255,255,255,.72);
+}
+
+.mini-live i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-mint);
+    animation: livePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
+.auth-visual-center {
+    position: relative;
+    z-index: 1;
+}
+
+.auth-logo-b {
+    width: 56px;
+    height: 56px;
+    margin-bottom: var(--space-6);
+    border-radius: var(--radius-md);
+    display: grid;
+    place-items: center;
+
+    background: rgba(255,255,255,.1);
+    border: 1px solid rgba(255,255,255,.18);
+
+    color: #fff;
+    font-size: var(--text-title);
+    font-weight: var(--weight-black);
+}
+
+.auth-visual .eyebrow-pill {
+    background: rgba(255,255,255,.08);
+    border-color: rgba(255,255,255,.16);
+    box-shadow: none;
+    color: rgba(255,255,255,.72);
+}
+
+.auth-visual-center h2 {
+    margin: var(--space-5) 0 var(--space-4);
+    color: #fff;
+    font-size: var(--text-hero);
+    font-weight: var(--weight-black);
+    line-height: var(--leading-display);
+    letter-spacing: var(--tracking-display);
+}
+
+.auth-visual-center h2 em {
+    font-style: normal;
+    color: rgba(255,255,255,.5);
+}
+
+.auth-visual-center p {
+    max-width: 26rem;
+    margin: 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: rgba(255,255,255,.62);
+}
+
+/* ---- Right: the form pane ---- */
+
+.auth-form-pane {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: var(--space-8);
+}
+
+.auth-brand-left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-7);
+}
+
+.auth-heading {
+    margin-bottom: var(--space-6);
+}
+
+.auth-heading h1 {
+    margin: var(--space-4) 0 var(--space-3);
+    font-size: var(--text-hero);
+    font-weight: var(--weight-black);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-display);
+}
+
+.auth-heading p {
+    margin: 0;
+    color: var(--slate2);
+    font-size: var(--text-body);
+}
+
+.auth-submit {
+    margin-top: var(--space-2);
+}
+
+.auth-under-note {
+    margin-top: var(--space-6);
+    color: var(--slate2);
+    font-size: var(--text-sm);
+    text-align: center;
+}
+
+.auth-under-note a {
+    color: var(--ink);
+    font-weight: var(--weight-semibold);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* Legacy single-card auth, kept for the simple pages. */
+.auth-page {
+    min-height: calc(100vh - 88px);
+    display: grid;
+    place-items: center;
+    padding: var(--space-8) var(--gutter) var(--space-9);
+}
+
+.auth-shell {
+    width: min(520px, 100%);
+}
+
+.auth-card {
+    position: relative;
+    padding: var(--space-7);
+    border-radius: var(--radius-xl);
+    text-align: center;
+    overflow: hidden;
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+}
+
+.auth-brand {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-6);
+
+    font-size: var(--text-title);
+    font-weight: var(--weight-black);
+    letter-spacing: var(--tracking-heading);
+}
+
+.auth-card h1 {
+    margin: var(--space-4) auto var(--space-3);
+    font-size: var(--text-hero);
+    font-weight: var(--weight-black);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-display);
+}
+
+.auth-subtitle {
+    max-width: var(--measure);
+    margin: 0 auto var(--space-6);
+    color: var(--slate2);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+}
+
+.auth-footer {
+    margin: var(--space-6) 0 0;
+    color: var(--slate2);
+    font-size: var(--text-sm);
+}
+
+.auth-footer a {
+    color: var(--ink);
+    font-weight: var(--weight-semibold);
+}
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media (max-width: 1024px) {
+    .auth-card-modern { grid-template-columns: 1fr; min-height: 0; }
+    .auth-visual {
+        min-height: 320px;
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    }
+    .auth-form-pane {
+        border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+        padding: var(--space-7);
+    }
+}
+
+@media (max-width: 720px) {
+    .auth-page-premium { padding: var(--space-6) var(--space-4) var(--space-8); }
+    .auth-card-modern { border-radius: var(--radius-lg); }
+    .auth-visual {
+        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+        min-height: 280px;
+        padding: var(--space-6) var(--space-5);
+    }
+    .auth-form-pane {
+        border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+        padding: var(--space-6) var(--space-5);
+    }
+    .auth-logo-b { width: 48px; height: 48px; margin-bottom: var(--space-4); }
+    .auth-brand-left { margin-bottom: var(--space-5); }
+    .auth-visual-footer { display: none; }
+}

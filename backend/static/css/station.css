@@ -1,0 +1,333 @@
+/* =========================================================
+   BOTIFY — ORDER STATION
+
+   The restaurant's operational screen. Extracted from an inline
+   <style> block in order_station.html that hardcoded its own
+   palette (#2b3a8f navy, #f0b429 amber, #dcf5e3 green) and so
+   rendered as a different product from the rest of Botify.
+
+   It is now on the shared tokens. Nothing about the order
+   lifecycle or the action buttons changed - only the paint.
+========================================================= */
+
+.station-shell {
+    width: min(1000px, calc(100% - (var(--gutter) * 2)));
+    margin: 0 auto;
+    padding: var(--space-7) 0 var(--space-9);
+}
+
+.station-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+
+    padding-bottom: var(--space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.station-brand {
+    font-size: var(--text-eyebrow);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-eyebrow);
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.station-business-name {
+    margin-top: var(--space-1);
+    color: var(--ink);
+    font-size: var(--text-title);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-heading);
+}
+
+.station-status-group {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.station-pill {
+    display: inline-block;
+    padding: var(--space-1) var(--space-3);
+
+    border-radius: var(--radius-pill);
+    font-size: var(--text-eyebrow);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.station-pill.online  { background: var(--success-bg); color: var(--success); }
+.station-pill.offline { background: var(--danger-bg);  color: var(--danger); }
+
+/* ---- Fulfillment mode ---- */
+
+.fulfil-pill {
+    display: inline-block;
+    padding: var(--space-1) var(--space-3);
+
+    border-radius: var(--radius-sm);
+    font-size: var(--text-meta);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.06em;
+}
+
+.fulfil-pill.pickup   { background: var(--sky);   color: var(--sky-strong); }
+.fulfil-pill.delivery { background: var(--warning-bg); color: var(--warning); }
+
+/* ---- Order card ---- */
+
+.order-card {
+    padding: var(--space-5);
+    margin: var(--space-4) 0;
+
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+}
+
+/* An unacknowledged order stays visually loud until a staff
+   member acts. That is the whole point of the alert. */
+.order-card.unacknowledged {
+    border-color: var(--warning);
+    box-shadow: 0 0 0 1px var(--warning), var(--shadow-md);
+}
+
+.order-card.cancelled { opacity: 0.6; }
+
+.order-card.station-blocked {
+    border-color: var(--danger);
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-weight: var(--weight-semibold);
+}
+
+.order-topline {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+}
+
+.order-ref {
+    font-size: var(--text-lead);
+    font-weight: var(--weight-bold);
+    color: var(--ink);
+}
+
+.order-status {
+    color: var(--slate2);
+    font-size: var(--text-meta);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.order-fulfil-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+}
+
+.order-payment {
+    color: var(--muted);
+    font-size: var(--text-meta);
+}
+
+.order-items {
+    list-style: none;
+    padding: 0;
+    margin: var(--space-4) 0;
+}
+
+.order-items li {
+    padding: var(--space-2) 0;
+    color: var(--ink);
+    font-size: var(--text-body);
+}
+
+.order-meta {
+    margin: var(--space-2) 0;
+    color: var(--slate2);
+    font-size: var(--text-sm);
+    line-height: var(--leading-tight);
+}
+
+.order-total {
+    margin: var(--space-4) 0;
+    color: var(--ink);
+    font-size: var(--text-lead);
+    font-weight: var(--weight-bold);
+}
+
+/* ---- Actions ---- */
+
+.order-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.station-footer-actions {
+    margin-top: var(--space-7);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border-soft);
+}
+
+.station-btn {
+    min-height: var(--control-height);
+    padding: 0 var(--space-5);
+
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--ink);
+
+    font-size: 1rem;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.03em;
+    cursor: pointer;
+
+    transition:
+        transform var(--transition),
+        box-shadow var(--transition),
+        background var(--transition);
+}
+
+.station-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+}
+
+/* One accent per lifecycle position, drawn from the token set. */
+.station-btn.accept   { background: var(--success); border-color: var(--success); color: #fff; }
+.station-btn.advance  { background: var(--surface-inverse); border-color: var(--surface-inverse); color: #fff; }
+.station-btn.finish   { background: var(--ink); border-color: var(--ink); color: #fff; }
+.station-btn.reject   { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+.station-btn.accept:hover   { background: var(--success); }
+.station-btn.advance:hover  { background: var(--primary-hover); }
+.station-btn.finish:hover   { background: var(--primary-hover); }
+.station-btn.reject:hover   { background: #a03a33; }
+
+.station-reason-select {
+    background: var(--surface);
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.station-empty {
+    padding: var(--space-9) 0;
+    text-align: center;
+    color: var(--slate2);
+    font-size: var(--text-body);
+}
+
+.station-orders-heading {
+    margin: var(--space-7) 0 var(--space-4);
+    color: var(--ink);
+    font-size: var(--text-lead);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-heading);
+}
+
+/* ---- Pickup code entry ---- */
+
+.code-entry {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--space-3);
+}
+
+/* Deliberately large: this is typed on a phone, one-handed,
+   by staff who are already holding an order. */
+.code-entry input {
+    width: 160px;
+    text-align: center;
+    font-size: var(--text-title);
+    font-weight: var(--weight-bold);
+    letter-spacing: 0.3em;
+}
+
+.reject-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: var(--space-4);
+}
+
+.reject-row input,
+.reject-row select {
+    min-height: var(--control-height);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    font-size: var(--text-sm);
+}
+
+/* ---- Flash ---- */
+
+.flash-messages {
+    margin: var(--space-5) 0;
+}
+
+.flash-messages .error {
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+}
+
+.flash-messages .success {
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+
+    background: var(--success-bg);
+    color: var(--success);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+}
+
+/* =========================================================
+   RESPONSIVE
+
+   The action row is the load-bearing part: it must stay tappable
+   when the counter is busy.
+========================================================= */
+
+@media (max-width: 720px) {
+    .station-shell { padding: var(--space-5) 0 var(--space-8); }
+
+    .station-header { flex-direction: column; align-items: flex-start; }
+    .station-status-group { justify-content: flex-start; }
+
+    .order-actions,
+    .reject-row,
+    .code-entry { width: 100%; }
+
+    .order-actions .station-btn,
+    .reject-row .station-btn,
+    .code-entry .station-btn { flex: 1 1 auto; }
+
+    .code-entry input { width: 100%; flex: 1 1 100%; }
+    .reject-row input,
+    .reject-row select { flex: 1 1 100%; }
+}

@@ -1,0 +1,895 @@
+{% extends "base.html" %}
+{% block title %}Botify • The AI Business Platform{% endblock %}
+
+{% block content %}
+<section class="landing-page">
+
+    <!-- =========================================================
+         SECTION 1 — CAPABILITIES STRIP
+    ========================================================== -->
+
+    <div class="landing-badges reveal">
+        <span>AI conversations</span>
+        <span>Order automation</span>
+        <span>Restaurant operations</span>
+        <span>Business intelligence</span>
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 2 — HERO
+    ========================================================== -->
+
+    <div class="landing-hero" id="platform">
+
+        <div class="landing-copy reveal reveal-delay-1">
+
+            <div class="eyebrow-pill">
+                <span class="eyebrow-dot mint"></span>
+                Botify AI Platform
+            </div>
+
+            <h1>
+                Let your business<br>
+                <em>run itself.</em>
+            </h1>
+
+            <p>
+                Botify turns customer conversations into
+                orders, operations and repeat business through
+                an AI assistant built for real businesses.
+            </p>
+
+            <div class="hero-actions">
+
+                {% if session.get("user_id") %}
+
+                    <a
+                        href="{{ url_for('dashboard') }}"
+                        class="btn-dark"
+                    >
+                        Open workspace
+                        <b aria-hidden="true">↗</b>
+                    </a>
+
+                {% else %}
+
+                    <a
+                        href="{{ url_for('register') }}"
+                        class="btn-dark"
+                    >
+                        Start building
+                        <b aria-hidden="true">↗</b>
+                    </a>
+
+                {% endif %}
+
+                <a
+                    href="{{ url_for('demo') }}"
+                    class="btn-glass"
+                >
+                    See how it works
+                    <span aria-hidden="true">→</span>
+                </a>
+
+            </div>
+
+            <div class="landing-proof">
+
+                <span>
+                    <i aria-hidden="true">✓</i>
+                    Answers in seconds, day or night
+                </span>
+
+                <span>
+                    <i aria-hidden="true">✓</i>
+                    Orders captured without retyping
+                </span>
+
+                <span>
+                    <i aria-hidden="true">✓</i>
+                    Every customer remembered
+                </span>
+
+            </div>
+
+        </div>
+
+
+        <!-- Product visualisation: three layered panels inside a
+             lit frame. Part of the hero grid, not a floating card. -->
+
+        <div class="landing-stage reveal reveal-delay-2" aria-hidden="true">
+
+            <div class="stage-halo"></div>
+
+            <div class="stage-card-main">
+
+                <div class="stage-top">
+
+                    <span class="stage-dots">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                    </span>
+
+                    <span>
+                        Botify / Live
+                    </span>
+
+                </div>
+
+                <div class="stage-content">
+
+                    <div class="stage-avatar">
+                        B
+                    </div>
+
+                    <div>
+                        <small>
+                            AI assistant
+                        </small>
+
+                        <strong>
+                            Good evening. How can I help?
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="stage-message">
+                    <span>
+                        Customer wants to place an order
+                    </span>
+
+                    <b>
+                        AI
+                    </b>
+                </div>
+
+                <div class="stage-bars">
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                </div>
+
+                <div class="stage-footer">
+
+                    <span>
+                        Response
+                    </span>
+
+                    <strong>
+                        &lt; 2 sec
+                    </strong>
+
+                </div>
+
+            </div>
+
+            <div class="stage-float stage-float-one">
+                <span>✦</span>
+                <strong>AI active</strong>
+                <small>Always on</small>
+            </div>
+
+            <div class="stage-float stage-float-two">
+                <span>✓</span>
+                <strong>Order captured</strong>
+                <small>Sent to kitchen</small>
+            </div>
+
+            <div class="stage-ring ring-one"></div>
+            <div class="stage-ring ring-two"></div>
+
+        </div>
+
+    </div>
+
+
+    <div class="landing-marquee reveal" aria-hidden="true">
+        <div>
+            Conversations
+            <span>✦</span>
+            Orders
+            <span>✦</span>
+            Operations
+            <span>✦</span>
+            Memory
+            <span>✦</span>
+            Fulfillment
+        </div>
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 3 — WHAT BOTIFY DOES
+    ========================================================== -->
+
+    <div class="landing-section-head reveal" id="features">
+
+        <div class="eyebrow-pill">
+            <span class="eyebrow-dot sky"></span>
+            What Botify does
+        </div>
+
+        <h2>
+            Everything your business needs,<br>
+            <em>without the busywork.</em>
+        </h2>
+
+        <p>
+            One system that talks to your customers, takes the
+            order, runs the kitchen and remembers who came back.
+        </p>
+
+    </div>
+
+    <div class="landing-features">
+
+        <article class="landing-feature reveal reveal-delay-1">
+
+            <span class="feature-number">
+                01
+            </span>
+
+            <div class="feature-icon tint-sky">
+                ✦
+            </div>
+
+            <h3>
+                AI conversations
+            </h3>
+
+            <p>
+                Customers get fast, natural answers on the channel
+                they already use. Botify holds the context, so nobody
+                has to repeat themselves.
+            </p>
+
+            <a href="{{ url_for('demo') }}">
+                Explore
+                <span aria-hidden="true">↗</span>
+            </a>
+
+        </article>
+
+        <article class="landing-feature reveal reveal-delay-2">
+
+            <span class="feature-number">
+                02
+            </span>
+
+            <div class="feature-icon tint-peach">
+                ◈
+            </div>
+
+            <h3>
+                Order automation
+            </h3>
+
+            <p>
+                Messages become structured orders — items, quantities,
+                fulfilment, payment state — instead of someone copying
+                details across by hand.
+            </p>
+
+            <a href="{{ url_for('demo') }}">
+                Build it
+                <span aria-hidden="true">↗</span>
+            </a>
+
+        </article>
+
+        <article class="landing-feature reveal reveal-delay-3">
+
+            <span class="feature-number">
+                03
+            </span>
+
+            <div class="feature-icon tint-mint">
+                ▦
+            </div>
+
+            <h3>
+                Restaurant operations
+            </h3>
+
+            <p>
+                Orders reach the station with the next action already
+                decided, so staff press one button instead of reading
+                a queue and guessing.
+            </p>
+
+            <a href="{{ url_for('about') }}">
+                See how
+                <span aria-hidden="true">↗</span>
+            </a>
+
+        </article>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 4 — AI CONVERSATION EXPERIENCE
+    ========================================================== -->
+
+    <div class="landing-showcase reveal" id="conversations">
+
+        <div class="landing-showcase-copy">
+
+            <div class="eyebrow-pill">
+                <span class="eyebrow-dot mint"></span>
+                Conversation
+            </div>
+
+            <h3>
+                It answers like a person who works there.
+            </h3>
+
+            <p>
+                The assistant knows your menu, prices it correctly,
+                confirms before it commits and says so plainly when
+                something is not possible.
+            </p>
+
+            <ul class="landing-showcase-list">
+                <li>Menu, prices and availability answered directly</li>
+                <li>Order confirmed before anything is sent</li>
+                <li>Edits handled in plain language, not forms</li>
+            </ul>
+
+        </div>
+
+        <div class="landing-stage" aria-hidden="true">
+
+            <div class="stage-halo"></div>
+
+            <div class="stage-card-main">
+
+                <div class="stage-top">
+
+                    <span class="stage-dots">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                    </span>
+
+                    <span>
+                        Customer chat
+                    </span>
+
+                </div>
+
+                <div class="stage-content">
+
+                    <div class="stage-avatar">
+                        B
+                    </div>
+
+                    <div>
+                        <small>
+                            Botify
+                        </small>
+
+                        <strong>
+                            Two cornetto and one water?
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="stage-message">
+                    <span>
+                        Yes — that&rsquo;s 5,000 FCFA. Shall I
+                        add it to your order?
+                    </span>
+
+                    <b>
+                        AI
+                    </b>
+                </div>
+
+                <div class="stage-bars">
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                </div>
+
+                <div class="stage-footer">
+
+                    <span>
+                        Language
+                    </span>
+
+                    <strong>
+                        Matched to customer
+                    </strong>
+
+                </div>
+
+            </div>
+
+            <div class="stage-ring ring-one"></div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 5 — RESTAURANT OPERATIONS
+    ========================================================== -->
+
+    <div class="landing-showcase flip reveal" id="operations">
+
+        <div class="landing-stage" aria-hidden="true">
+
+            <div class="stage-halo"></div>
+
+            <div class="stage-card-main">
+
+                <div class="stage-top">
+
+                    <span class="stage-dots">
+                        <i></i>
+                        <i></i>
+                        <i></i>
+                    </span>
+
+                    <span>
+                        Order station
+                    </span>
+
+                </div>
+
+                <div class="stage-content">
+
+                    <div class="stage-avatar">
+                        B
+                    </div>
+
+                    <div>
+                        <small>
+                            Kitchen
+                        </small>
+
+                        <strong>
+                            Order #1284 — ready to accept
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="stage-message">
+                    <span>
+                        Accept → Prepare → Ready → Collected
+                    </span>
+
+                    <b>
+                        →
+                    </b>
+                </div>
+
+                <div class="stage-bars">
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                </div>
+
+                <div class="stage-footer">
+
+                    <span>
+                        Status
+                    </span>
+
+                    <strong>
+                        Preparing
+                    </strong>
+
+                </div>
+
+            </div>
+
+            <div class="stage-float stage-float-one">
+                <span>✓</span>
+                <strong>Customer notified</strong>
+                <small>Automatically</small>
+            </div>
+
+            <div class="stage-ring ring-one"></div>
+
+        </div>
+
+        <div class="landing-showcase-copy">
+
+            <div class="eyebrow-pill">
+                <span class="eyebrow-dot peach"></span>
+                Operations
+            </div>
+
+            <h3>
+                The kitchen always knows the next button.
+            </h3>
+
+            <p>
+                Status transitions are derived from the order
+                lifecycle, so an illegal action can never be offered.
+                Staff act; the system decides what is allowed.
+            </p>
+
+            <ul class="landing-showcase-list">
+                <li>Orders, kitchen tickets and staff actions in one place</li>
+                <li>Customers notified as the order moves</li>
+                <li>Pickup verified by code, never by memory</li>
+            </ul>
+
+        </div>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 6 — AI INTELLIGENCE
+    ========================================================== -->
+
+    <div class="landing-section-head centered reveal" id="intelligence">
+
+        <div class="eyebrow-pill">
+            <span class="eyebrow-dot sky"></span>
+            Intelligence
+        </div>
+
+        <h2>
+            It remembers, and it<br>
+            <em>pays attention.</em>
+        </h2>
+
+        <p>
+            Preferences learned from one order shape the next, in the
+            customer&rsquo;s own language.
+        </p>
+
+    </div>
+
+    <div class="landing-features">
+
+        <article class="landing-feature reveal reveal-delay-1">
+
+            <div class="feature-icon tint-sky">
+                ◎
+            </div>
+
+            <h3>
+                Customer memory
+            </h3>
+
+            <p>
+                What they ordered, what they liked and what they
+                refused — carried forward so every reply starts
+                from context.
+            </p>
+
+        </article>
+
+        <article class="landing-feature reveal reveal-delay-2">
+
+            <div class="feature-icon tint-peach">
+                ◈
+            </div>
+
+            <h3>
+                Recommendations
+            </h3>
+
+            <p>
+                Suggestions grounded in the real menu and the
+                customer&rsquo;s history, not invented items that
+                cannot be cooked.
+            </p>
+
+        </article>
+
+        <article class="landing-feature reveal reveal-delay-3">
+
+            <div class="feature-icon tint-mint">
+                ▦
+            </div>
+
+            <h3>
+                Menu understanding
+            </h3>
+
+            <p>
+                Changes to your menu are read as structure — items,
+                prices and availability — not parsed out of a
+                description.
+            </p>
+
+        </article>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 7 — SIMPLE WORKFLOW
+    ========================================================== -->
+
+    <div class="landing-section-head centered reveal" id="workflow">
+
+        <div class="eyebrow-pill">
+            <span class="eyebrow-dot mint"></span>
+            How it fits together
+        </div>
+
+        <h2>
+            Five steps. No glue.
+        </h2>
+
+    </div>
+
+    <div class="landing-flow">
+
+        <div class="landing-flow-step reveal">
+            <span class="landing-flow-index">1</span>
+            <strong>Customer</strong>
+            <span>Messages in their language</span>
+        </div>
+
+        <div class="landing-flow-arrow" aria-hidden="true">→</div>
+
+        <div class="landing-flow-step reveal reveal-delay-1">
+            <span class="landing-flow-index">2</span>
+            <strong>Botify AI</strong>
+            <span>Understands and confirms</span>
+        </div>
+
+        <div class="landing-flow-arrow" aria-hidden="true">→</div>
+
+        <div class="landing-flow-step reveal reveal-delay-2">
+            <span class="landing-flow-index">3</span>
+            <strong>Order</strong>
+            <span>Structured and priced</span>
+        </div>
+
+        <div class="landing-flow-arrow" aria-hidden="true">→</div>
+
+        <div class="landing-flow-step reveal reveal-delay-2">
+            <span class="landing-flow-index">4</span>
+            <strong>Restaurant</strong>
+            <span>Staff get the next action</span>
+        </div>
+
+        <div class="landing-flow-arrow" aria-hidden="true">→</div>
+
+        <div class="landing-flow-step reveal reveal-delay-3">
+            <span class="landing-flow-index">5</span>
+            <strong>Fulfillment</strong>
+            <span>Verified and closed</span>
+        </div>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 8 — DEMO CTA
+    ========================================================== -->
+
+    <div class="landing-demo-cta reveal">
+
+        <div>
+
+            <div class="eyebrow-pill">
+                <span class="eyebrow-dot sky"></span>
+                See it in action
+            </div>
+
+            <h2>
+                Talk to the restaurant AI<br>
+                <em>before you build anything.</em>
+            </h2>
+
+            <p>
+                Try the same restaurant assistant customers use on
+                WhatsApp. Explore the menu, ask questions, get
+                recommendations and place an order.
+            </p>
+
+        </div>
+
+        <a
+            href="{{ url_for('demo') }}"
+            class="btn-dark"
+        >
+            Try the AI Demo
+            <b aria-hidden="true">↗</b>
+        </a>
+
+    </div>
+
+
+    <!-- =========================================================
+         SECTION 9 — FINAL CTA
+    ========================================================== -->
+
+    <div class="landing-cta reveal">
+
+        <div>
+
+            <div class="eyebrow-pill">
+                <span class="eyebrow-dot mint"></span>
+                Ready when you are
+            </div>
+
+            <h2>
+                Your business should not need you<br>
+                for every order.
+            </h2>
+
+        </div>
+
+        <a
+            href="{{ url_for('register') }}"
+            class="btn-dark"
+        >
+            Create your workspace
+            <b aria-hidden="true">↗</b>
+        </a>
+
+    </div>
+
+</section>
+
+
+<!-- =========================================================
+     SECTION 10 — FOOTER
+========================================================== -->
+
+<footer class="site-footer" id="company">
+
+    <div class="site-footer-inner">
+
+        <div class="site-footer-top">
+
+            <div class="site-footer-brand">
+
+                <a
+                    href="{{ url_for('home') }}"
+                    class="brand-lockup"
+                >
+                    <div class="brand-mark" aria-hidden="true">
+                        B
+                    </div>
+
+                    <div class="brand-copy">
+                        <strong>botify</strong>
+                        <small>AI Platform</small>
+                    </div>
+                </a>
+
+                <p>
+                    The AI business platform that turns customer
+                    conversations into orders, operations and
+                    repeat business.
+                </p>
+
+            </div>
+
+            <div>
+
+                <h4>Platform</h4>
+
+                <ul class="site-footer-links">
+                    <li><a href="{{ url_for('home') }}#platform">Overview</a></li>
+                    <li><a href="{{ url_for('home') }}#features">Features</a></li>
+                    <li><a href="{{ url_for('home') }}#intelligence">Intelligence</a></li>
+                    <li><a href="{{ url_for('home') }}#workflow">How it works</a></li>
+                </ul>
+
+            </div>
+
+            <div>
+
+                <h4>Product</h4>
+
+                <ul class="site-footer-links">
+                    <li><a href="{{ url_for('demo') }}">Live demo</a></li>
+                    <li><a href="{{ url_for('login') }}">Login</a></li>
+                    <li><a href="{{ url_for('register') }}">Get started</a></li>
+                    <li><a href="{{ url_for('support') }}">Support</a></li>
+                </ul>
+
+            </div>
+
+            <div>
+
+                <h4>Company</h4>
+
+                <ul class="site-footer-links">
+                    <li><a href="{{ url_for('about') }}">About</a></li>
+                    <li><a href="{{ url_for('support') }}">Contact</a></li>
+                </ul>
+
+            </div>
+
+        </div>
+
+        <div class="site-footer-bottom">
+
+            <span>
+                &copy; Botify AI
+            </span>
+
+            <span>
+                Intelligence · Operations · Speed · Trust · Simplicity
+            </span>
+
+        </div>
+
+    </div>
+
+</footer>
+{% endblock %}
+
+{% block scripts %}
+
+<script>
+/*
+ * Scroll reveal.
+ *
+ * One transition per element, run once. If IntersectionObserver
+ * is unavailable the elements are revealed immediately rather
+ * than left invisible, which is why the fallback is a direct
+ * class add rather than a no-op.
+ */
+
+(() => {
+
+    const elements =
+        document.querySelectorAll('.reveal');
+
+    const revealAll = () => {
+
+        elements.forEach(el =>
+            el.classList.add('is-visible')
+        );
+
+    };
+
+    if (!('IntersectionObserver' in window)) {
+        revealAll();
+        return;
+    }
+
+    const observer =
+        new IntersectionObserver(
+            entries => {
+
+                entries.forEach(entry => {
+
+                    if (entry.isIntersecting) {
+
+                        entry.target.classList.add('is-visible');
+
+                        observer.unobserve(entry.target);
+
+                    }
+
+                });
+
+            },
+            {
+                threshold: 0.1,
+                rootMargin: '0px 0px -40px 0px'
+            }
+        );
+
+    elements.forEach(el =>
+        observer.observe(el)
+    );
+
+})();
+</script>
+
+{% endblock %}

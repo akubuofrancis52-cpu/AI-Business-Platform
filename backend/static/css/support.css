@@ -1,0 +1,275 @@
+/* =========================================================
+   BOTIFY — SUPPORT SURFACES
+
+   The public support page plus the internal ticket views.
+========================================================= */
+
+.support-page {
+    padding: var(--space-8) var(--gutter) var(--space-9);
+}
+
+.support-form-pane,
+.support-form {
+    width: min(1000px, 100%);
+    margin: 0 auto;
+}
+
+.support-hero-title {
+    font-size: var(--text-section);
+    font-weight: var(--weight-black);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-display);
+}
+
+.support-art {
+    position: relative;
+    padding: var(--space-7);
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+
+    background: var(--surface-inverse);
+    color: rgba(255,255,255,.72);
+}
+
+.support-art-copy {
+    position: relative;
+    z-index: 1;
+    max-width: 26rem;
+}
+
+.support-art-copy h2 {
+    margin: var(--space-4) 0 var(--space-3);
+    color: #fff;
+    font-size: var(--text-title);
+    font-weight: var(--weight-black);
+    letter-spacing: var(--tracking-heading);
+}
+
+.support-art-copy p {
+    margin: 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: rgba(255,255,255,.62);
+}
+
+/* Decorative motion lines. Slow and low amplitude. */
+.support-orb {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.12);
+    pointer-events: none;
+}
+
+.orb-one { width: 260px; height: 260px; right: -70px; top: -80px; }
+.orb-two { width: 180px; height: 180px; right: 30px; bottom: -60px; }
+.orb-three { width: 340px; height: 340px; right: -110px; top: -120px; opacity: .5; }
+
+.paper-plane {
+    position: absolute;
+    right: var(--space-7);
+    bottom: var(--space-7);
+
+    color: rgba(255,255,255,.5);
+    animation: planeDrift 7s ease-in-out infinite alternate;
+}
+
+@keyframes planeDrift {
+    from { transform: translate(0, 0) rotate(0deg); }
+    to   { transform: translate(14px, -14px) rotate(-6deg); }
+}
+
+.flight-line {
+    position: absolute;
+    height: 1px;
+    background: rgba(255,255,255,.1);
+    pointer-events: none;
+}
+
+.line-one { width: 180px; right: 90px; top: 120px; }
+.line-two { width: 120px; right: 40px; top: 168px; }
+
+.support-socials {
+    display: flex;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    margin-top: var(--space-6);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+}
+
+.support-ticket-link {
+    color: #fff;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.support-card {
+    padding: var(--space-6);
+    border-radius: var(--radius-lg);
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+}
+
+.support-form-head {
+    margin-bottom: var(--space-6);
+}
+
+.support-form-head h2 {
+    margin: var(--space-4) 0 var(--space-3);
+    color: var(--ink);
+    font-size: var(--text-section);
+    font-weight: var(--weight-black);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-display);
+}
+
+.support-form-head p {
+    max-width: var(--measure-wide);
+    margin: 0;
+    color: var(--slate2);
+    font-size: var(--text-lead);
+    line-height: var(--leading-body);
+}
+
+.support-card h2 {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-title);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-heading);
+}
+
+.support-card p {
+    margin: 0;
+    color: var(--slate2);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+}
+
+.support-submit {
+    width: 100%;
+    margin-top: var(--space-4);
+}
+
+/* ---- Ticket lists ---- */
+
+.support-ticket-list {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.support-ticket-row,
+.admin-ticket-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--space-4);
+
+    padding: var(--space-4) var(--space-5);
+    border-radius: var(--radius-md);
+
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+
+    transition: var(--transition);
+}
+
+.support-ticket-row:hover,
+.admin-ticket-row:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+}
+
+.ticket-id {
+    font-size: var(--text-lead);
+    font-weight: var(--weight-bold);
+    color: var(--ink);
+}
+
+.ticket-meta {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--slate2);
+    font-size: var(--text-sm);
+}
+
+.ticket-status,
+.ticket-priority,
+.ticket-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.ticket-status,
+.ticket-priority {
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+
+    font-size: var(--text-meta);
+    font-weight: var(--weight-semibold);
+}
+
+.ticket-status {
+    background: var(--surface-muted);
+    color: var(--slate2);
+}
+
+.ticket-priority {
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+
+.ticket-actions {
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.support-filter {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-5);
+}
+
+.support-filter a,
+.support-filter button {
+    min-height: 38px;
+    padding: 0 var(--space-4);
+
+    display: inline-flex;
+    align-items: center;
+
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--slate2);
+
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.support-filter .active,
+.support-filter a:hover,
+.support-filter button:hover {
+    background: var(--surface-inverse);
+    border-color: var(--surface-inverse);
+    color: #fff;
+}
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media (max-width: 720px) {
+    .support-page { padding: var(--space-6) var(--space-4) var(--space-8); }
+    .support-art { padding: var(--space-6) var(--space-5); }
+    .support-card { padding: var(--space-5) var(--space-4); }
+    .support-ticket-row,
+    .admin-ticket-row { grid-template-columns: 1fr; }
+    .paper-plane { display: none; }
+}

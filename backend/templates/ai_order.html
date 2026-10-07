@@ -1,0 +1,489 @@
+{% extends "base.html" %}
+
+{% block title %}
+AI Order Creator • {{ business.name }}
+{% endblock %}
+
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="ai-order-page">
+
+        <div class="ai-order-shell">
+
+            <!-- ==========================
+                 HEADER
+            ========================== -->
+
+            <div class="ai-order-header">
+
+                <div class="ai-order-brand">
+
+                    <div class="ai-order-avatar">
+                        AI
+                    </div>
+
+                    <div>
+
+                        <h1 class="ai-order-title">
+                            {{ business.name }}
+                        </h1>
+
+                        <div class="ai-order-subtitle">
+                            AI Order Intelligence • Botify
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <div class="ai-order-status">
+
+                    <span class="ai-order-status-dot"></span>
+
+                    Online
+
+                </div>
+
+            </div>
+
+            <div class="ai-order-body">
+
+                <!-- ==========================
+                     ERROR
+                ========================== -->
+
+                {% if result and result.error %}
+
+                <div class="ai-order-error">
+
+                    <strong>
+                        Order Error
+                    </strong>
+
+                    <div style="margin-top: 4px;">
+                        {{ result.error }}
+                    </div>
+
+                </div>
+
+                {% endif %}
+
+                <!-- ==========================
+                     SUCCESS
+                ========================== -->
+
+                {% if result and result.confirmed %}
+
+                <div class="ai-order-success">
+
+                    <strong>
+                        ✓ Order #{{ result.order_id }} confirmed
+                    </strong>
+
+                    <div style="margin-top: 4px;">
+                        The order has been saved and is now available
+                        in the restaurant dashboard.
+                    </div>
+
+                </div>
+
+                {% endif %}
+
+                <div class="ai-order-grid">
+
+                    <!-- ==========================
+                         LEFT: ORDER GENERATOR
+                    ========================== -->
+
+                    <div class="ai-order-card">
+
+                        <h3>
+                            Create AI Order
+                        </h3>
+
+                        <p class="ai-order-description">
+                            Turn a natural customer message into a
+                            structured restaurant order using your
+                            real menu.
+                        </p>
+
+                        <form method="POST">
+
+                            <input
+                                type="hidden"
+                                name="action"
+                                value="generate"
+                            >
+
+                            <label
+                                for="customerPhone"
+                                class="ai-order-label"
+                            >
+                                Customer Phone
+                            </label>
+
+                            <input
+                                id="customerPhone"
+                                type="text"
+                                name="phone"
+                                class="ai-order-input"
+                                value="{{ phone or '' }}"
+                                placeholder="+229 XX XX XX XX"
+                                autocomplete="tel"
+                                required
+                            >
+
+                            <div style="height: 14px;"></div>
+
+                            <label
+                                for="customerMessage"
+                                class="ai-order-label"
+                            >
+                                Customer Message
+                            </label>
+
+                            <textarea
+                                id="customerMessage"
+                                name="message"
+                                class="ai-order-textarea"
+                                placeholder="Example: I want two burgers and a coke"
+                                required
+                            >{{ message or '' }}</textarea>
+
+                            <div class="ai-order-actions">
+
+                                <button
+                                    type="submit"
+                                    class="ai-order-btn ai-order-btn-primary"
+                                >
+                                    Generate Order →
+                                </button>
+
+                                <a
+                                    href="/business/{{ business.id }}"
+                                    class="ai-order-btn ai-order-btn-secondary"
+                                >
+                                    Back
+                                </a>
+
+                            </div>
+
+                        </form>
+
+                    </div>
+
+                    <!-- ==========================
+                         RIGHT: ORDER PREVIEW
+                    ========================== -->
+
+                    <div class="ai-order-card ai-order-preview">
+
+                        {% if result and result.confirmed %}
+
+                        <!-- ==========================
+                             CONFIRMED ORDER
+                        ========================== -->
+
+                        <div class="ai-order-receipt">
+
+                            <div class="ai-order-receipt-head">
+
+                                <div>
+
+                                    <h4>
+                                        Order Confirmed
+                                    </h4>
+
+                                    <p>
+                                        {{ result["restaurant"] }}
+                                    </p>
+
+                                </div>
+
+                                <span class="ai-order-badge ai-order-badge-success">
+                                    Confirmed
+                                </span>
+
+                            </div>
+
+                            <div class="ai-order-receipt-body">
+
+                                <div class="ai-order-customer">
+
+                                    <div class="ai-order-customer-label">
+                                        Customer
+                                    </div>
+
+                                    <div class="ai-order-customer-value">
+                                        {{ result["phone"] }}
+                                    </div>
+
+                                </div>
+
+                                <div class="ai-order-items-title">
+                                    ITEMS
+                                </div>
+
+                                {% for item in result["items"] %}
+
+                                <div class="ai-order-item">
+
+                                    <div>
+
+                                        <div class="ai-order-item-name">
+                                            {{ item["name"] }}
+                                        </div>
+
+                                        <div class="ai-order-item-meta">
+                                            {{ item["quantity"] }}
+                                            ×
+                                            {{ "{:,.0f}".format(item["price"]) }}
+                                            FCFA
+                                        </div>
+
+                                    </div>
+
+                                    <div class="ai-order-item-price">
+
+                                        {{ "{:,.0f}".format(item["subtotal"]) }}
+                                        FCFA
+
+                                    </div>
+
+                                </div>
+
+                                {% endfor %}
+
+                                <div class="ai-order-total">
+
+                                    <span>
+                                        TOTAL
+                                    </span>
+
+                                    <strong>
+                                        {{ "{:,.0f}".format(result["total"]) }}
+                                        FCFA
+                                    </strong>
+
+                                </div>
+
+                            </div>
+
+                            <div class="ai-order-receipt-footer">
+
+                                <p>
+                                    This order has been successfully
+                                    saved to the restaurant database.
+                                </p>
+
+                                <div class="ai-order-actions">
+
+                                    <a
+                                        href="/business/{{ business.id }}/orders"
+                                        class="ai-order-btn ai-order-btn-primary"
+                                    >
+                                        View Orders →
+                                    </a>
+
+                                    <a
+                                        href="/business/{{ business.id }}/ai-order"
+                                        class="ai-order-btn ai-order-btn-secondary"
+                                    >
+                                        New Order
+                                    </a>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                        {% elif result and result["order"] and result["order"]["items"] %}
+
+                        <!-- ==========================
+                             ORDER PREVIEW
+                        ========================== -->
+
+                        <div class="ai-order-receipt">
+
+                            <div class="ai-order-receipt-head">
+
+                                <div>
+
+                                    <h4>
+                                        Order Preview
+                                    </h4>
+
+                                    <p>
+                                        {{ result["restaurant"] }}
+                                    </p>
+
+                                </div>
+
+                                <span class="ai-order-badge">
+                                    Review
+                                </span>
+
+                            </div>
+
+                            <div class="ai-order-receipt-body">
+
+                                <div class="ai-order-customer">
+
+                                    <div class="ai-order-customer-label">
+                                        Customer
+                                    </div>
+
+                                    <div class="ai-order-customer-value">
+                                        {{ result["phone"] }}
+                                    </div>
+
+                                </div>
+
+                                <div class="ai-order-items-title">
+                                    ITEMS
+                                </div>
+
+                                {% for item in result["order"]["items"] %}
+
+                                <div class="ai-order-item">
+
+                                    <div>
+
+                                        <div class="ai-order-item-name">
+                                            {{ item["name"] }}
+                                        </div>
+
+                                        <div class="ai-order-item-meta">
+                                            {{ item["quantity"] }}
+                                            ×
+                                            {{ "{:,.0f}".format(item["price"]) }}
+                                            FCFA
+                                        </div>
+
+                                    </div>
+
+                                    <div class="ai-order-item-price">
+
+                                        {{ "{:,.0f}".format(item["subtotal"]) }}
+                                        FCFA
+
+                                    </div>
+
+                                </div>
+
+                                {% endfor %}
+
+                                <div class="ai-order-total">
+
+                                    <span>
+                                        TOTAL
+                                    </span>
+
+                                    <strong>
+                                        {{ "{:,.0f}".format(result["total"]) }}
+                                        FCFA
+                                    </strong>
+
+                                </div>
+
+                            </div>
+
+                            <!-- CONFIRMATION -->
+
+                            <div class="ai-order-receipt-footer">
+
+                                <p>
+                                    Review everything before saving
+                                    this order to the restaurant database.
+                                </p>
+
+                                <form method="POST">
+
+                                    <input
+                                        type="hidden"
+                                        name="action"
+                                        value="confirm"
+                                    >
+
+                                    <button
+                                        type="submit"
+                                        class="ai-order-btn ai-order-btn-success"
+                                    >
+                                        ✓ Confirm & Save Order
+                                    </button>
+
+                                </form>
+
+                            </div>
+
+                        </div>
+
+                        {% else %}
+
+                        <!-- ==========================
+                             EMPTY STATE
+                        ========================== -->
+
+                        <div class="ai-order-empty">
+
+                            <div>
+
+                                <div class="ai-order-empty-icon">
+                                    🧾
+                                </div>
+
+                                <h4>
+                                    Order preview
+                                </h4>
+
+                                <p>
+                                    Enter a customer request and click
+                                    Generate Order. Botify will analyze
+                                    it against the restaurant's real menu.
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+                <!-- ==========================
+                     BOTTOM LINKS
+                ========================== -->
+
+                <div class="ai-order-bottom">
+
+                    <a
+                        href="/business/{{ business.id }}"
+                        class="ai-order-btn ai-order-btn-secondary"
+                    >
+                        ← Business Dashboard
+                    </a>
+
+                    <a
+                        href="/business/{{ business.id }}/orders"
+                        class="ai-order-btn ai-order-btn-secondary"
+                    >
+                        View Orders
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}

@@ -1,0 +1,208 @@
+/* =========================================================
+   BOTIFY — DESIGN TOKENS
+
+   This is the only file allowed to declare :root values. Every
+   other stylesheet consumes these tokens; that constraint is what
+   keeps the layer from drifting into competing palettes.
+
+   The previous layer defined colours three separate times and set
+   most of its type at 9-12px. The scale below starts at 11px for
+   metadata and puts primary content at 16px and above.
+========================================================= */
+
+:root {
+
+    /* =========================================================
+       TYPOGRAPHY SCALE
+
+       Fluid so a 1024px viewport never renders a 90px headline.
+       Each step clamps between a mobile and desktop bound.
+    ========================================================== */
+
+    --text-display:
+        clamp(3.25rem, 7.4vw, 6.75rem);   /* 52px -> 108px */
+    --text-hero:
+        clamp(2.75rem, 5.6vw, 4.75rem);    /* 44px -> 76px  */
+    --text-section:
+        clamp(2.25rem, 4.4vw, 4.25rem);    /* 36px -> 68px  */
+    --text-title:
+        clamp(1.75rem, 2.6vw, 2.5rem);     /* 28px -> 40px  */
+    --text-lead:
+        clamp(1.125rem, 1.45vw, 1.375rem); /* 18px -> 22px  */
+    --text-body:
+        1.0625rem;                         /* 17px */
+    --text-sm:
+        0.9375rem;                         /* 15px */
+    --text-meta:
+        0.8125rem;                         /* 13px */
+    --text-eyebrow:
+        0.75rem;                           /* 12px */
+
+    --leading-display: 0.92;
+    --leading-heading: 1.04;
+    --leading-tight: 1.2;
+    --leading-body: 1.65;
+
+    --tracking-display: -0.045em;
+    --tracking-heading: -0.03em;
+    --tracking-eyebrow: 0.16em;
+
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+    --weight-black: 800;
+
+    /* =========================================================
+       SPACING
+    ========================================================== */
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
+    --space-8: 4rem;
+    --space-9: 6rem;
+
+    --section-pad: clamp(4.5rem, 9vw, 8.5rem);
+
+    /* =========================================================
+       RADII
+
+       Restrained. The previous layer used 999px on nearly every
+       control, which is what made it read as a template.
+    ========================================================== */
+
+    --radius-sm: 8px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --radius-xl: 28px;
+    --radius-pill: 999px;
+
+    /* =========================================================
+       SURFACES
+    ========================================================== */
+
+    --canvas: #faf9f7;
+
+    --surface: #ffffff;
+    --surface-subtle: #f5f4f1;
+    --surface-muted: #efeeea;
+    --surface-inverse: #12131a;
+    --surface-glass:
+        rgba(255, 255, 255, 0.72);
+
+    --border: #e6e4df;
+    --border-soft: #efedE8;
+    --border-strong: #d6d3cc;
+
+    /* =========================================================
+       INK
+    ========================================================== */
+
+    --ink: #12131a;
+    --text: #1a1c24;
+    --slate2: #565a68;
+    --muted: #676c7c;
+
+    /* =========================================================
+       ACCENTS
+
+       Restrained and semantic. These tint small areas only; they
+       are never a background wash.
+    ========================================================== */
+
+    --peach: #fdece1;
+    --peach-strong: #a25530;
+
+    --sky: #e6eefb;
+    --sky-strong: #3563ad;
+
+    --accent-mint: #4cae83;
+    --mint: #e2f4ec;
+    --mint-strong: #1d7853;
+
+    --primary: #12131a;
+    --primary-hover: #23252f;
+
+    --danger: #b8443c;
+    --danger-bg: #fbe9e7;
+    --success: #1d7853;
+    --success-bg: #e2f4ec;
+    --warning: #8f6210;
+    --warning-bg: #fbf0dc;
+
+    /* =========================================================
+       ATMOSPHERE
+
+       Very low alpha. The page reads as paper with light in it,
+       not as a gradient.
+    ========================================================== */
+
+    /* Derived from the accents above so each hue is defined once.
+       Very low alpha: the page must read as paper with light in
+       it, not as a gradient. */
+    --atmosphere-blue: rgba(108, 154, 224, 0.13);
+    --atmosphere-peach: rgba(240, 168, 131, 0.12);
+    --grain-opacity: 0.022;
+
+    /* =========================================================
+       ELEVATION
+    ========================================================== */
+
+    --shadow-sm:
+        0 1px 2px rgba(18, 19, 26, 0.04),
+        0 1px 3px rgba(18, 19, 26, 0.03);
+
+    --shadow-md:
+        0 4px 12px -4px rgba(18, 19, 26, 0.08),
+        0 2px 4px -2px rgba(18, 19, 26, 0.04);
+
+    --shadow-lg:
+        0 18px 40px -18px rgba(18, 19, 26, 0.14),
+        0 6px 14px -8px rgba(18, 19, 26, 0.06);
+
+    --shadow-xl:
+        0 40px 80px -32px rgba(18, 19, 26, 0.20),
+        0 12px 28px -14px rgba(18, 19, 26, 0.08);
+
+    /* =========================================================
+       MOTION
+    ========================================================== */
+
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --transition: 200ms var(--ease);
+    --transition-slow: 420ms var(--ease);
+
+    /* =========================================================
+       LAYOUT
+    ========================================================== */
+
+    --container: 1200px;
+    --container-wide: 1360px;
+    --measure: 34rem;
+    --measure-wide: 44rem;
+
+    --gutter: clamp(1.25rem, 4vw, 2.5rem);
+
+    --control-height: 52px;
+    --control-height-sm: 40px;
+
+    /* =========================================================
+       BREAKPOINTS
+
+       Documentation only: media queries cannot read custom
+       properties. The values are the single source of truth
+       referenced by the comments in each stylesheet.
+    ========================================================== */
+
+    --bp-sm: 430px;
+    --bp-md: 720px;
+    --bp-lg: 1024px;
+    --bp-xl: 1280px;
+
+    --focus-ring: 0 0 0 3px rgba(108, 154, 224, 0.5);
+}
