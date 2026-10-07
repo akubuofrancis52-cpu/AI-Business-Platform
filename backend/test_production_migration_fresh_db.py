@@ -126,6 +126,7 @@ class TestMigrationPlan:
             "upgrade_payment_schema.py",
             "upgrade_phase1_operations_schema.py",
             "upgrade_onboarding_schema.py",
+            "upgrade_menu_schema.py",
         ]
 
         for backend in ("sqlite", "postgresql"):

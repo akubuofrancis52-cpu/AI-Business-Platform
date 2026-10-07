@@ -1106,6 +1106,10 @@ def get_restaurant_info(
             )
         ):
 
+            from services.menu.service import (
+                menu_ordering_order,
+            )
+
             menu_items = (
                 Menu.query
                 .with_entities(
@@ -1117,10 +1121,7 @@ def get_restaurant_info(
                     Menu.business_id == business_id,
                     Menu.available.is_(True),
                 )
-                .order_by(
-                    Menu.category.asc(),
-                    Menu.name.asc(),
-                )
+                .order_by(*menu_ordering_order())
                 .limit(20)
                 .all()
             )
@@ -9127,6 +9128,9 @@ def run_agent(
             try:
 
                 from models.menu import Menu
+                from services.menu.service import (
+                    menu_ordering_order,
+                )
 
                 menu_items = (
                     Menu.query
@@ -9134,10 +9138,7 @@ def run_agent(
                         business_id=business_id,
                         available=True,
                     )
-                    .order_by(
-                        Menu.category.asc(),
-                        Menu.name.asc(),
-                    )
+                    .order_by(*menu_ordering_order())
                     .all()
                 )
 

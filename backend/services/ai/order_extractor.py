@@ -24,6 +24,7 @@ from services.ai.openai_provider import OpenAIProvider
 from services.ai import order_interpreter
 
 from models.menu import Menu
+from services.menu.service import menu_ordering_order
 
 
 logger = logging.getLogger(__name__)
@@ -128,10 +129,7 @@ def load_available_menu(business_id):
             business_id=business_id,
             available=True,
         )
-        .order_by(
-            Menu.category.asc(),
-            Menu.name.asc(),
-        )
+        .order_by(*menu_ordering_order())
         .all()
     )
 

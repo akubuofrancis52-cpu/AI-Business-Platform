@@ -168,6 +168,16 @@ class Business(db.Model):
         uselist=False
     )
 
+    # Phase 1.2 menu management. Deleting a restaurant takes its
+    # categories with it; a category is meaningless without its owner
+    # and must never survive to be adopted by another tenant.
+    menu_categories = db.relationship(
+        "MenuCategory",
+        backref=db.backref("business", lazy=True),
+        lazy=True,
+        cascade="all, delete-orphan"
+    )
+
     # ========================================================
     # RESTAURANT OPERATIONS CONFIGURATION
     # ========================================================

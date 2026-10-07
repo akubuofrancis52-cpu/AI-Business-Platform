@@ -1,0 +1,829 @@
+{% extends "base.html" %}
+
+{% block title %}Menu • {{ business.name }}{% endblock %}
+
+{#
+    Menu management.
+
+    Everything on this page is computed by
+    services.menu.service.build_management_view(). The template shows
+    what the service reported and submits candidate values back; it
+    never decides that a price is valid, that an item is sellable, or
+    which restaurant anything belongs to. The restaurant is in the URL
+    on every form, and the server re-resolves it from the session.
+#}
+
+{% block content %}
+<section class="creation-page">
+    <div class="creation-shell auth-wide">
+
+        <div class="creation-hero glass-deep shadow-float">
+            <span class="eyebrow-pill centered">
+                <span class="eyebrow-dot mint"></span>
+                {{ business.name }}
+            </span>
+
+            <h1>Your menu.</h1>
+
+            <p>
+                {{ menu_context.active_count }} item(s) a customer can
+                order right now.
+                {%- if menu_context.archived_count %}
+                    {{ menu_context.archived_count }} archived.
+                {%- endif %}
+                This is the same menu your AI assistant reads, so a
+                change here takes effect immediately.
+            </p>
+        </div>
+
+        {% if error %}
+            <div class="flash-messages">
+                <div class="flash-message error" role="alert">
+                    {{ error }}
+                </div>
+            </div>
+        {% endif %}
+
+        {# ============================================================
+           CATEGORIES
+           ============================================================ #}
+
+        <div class="panel-card" id="categories">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Categories
+                    </span>
+                    <h2>How your menu is grouped</h2>
+                </div>
+
+                <span class="count-pill">
+                    {{ menu_context.categories|length }}
+                </span>
+            </div>
+
+            {% if menu_context.categories %}
+
+                <form method="POST"
+                      action="/business/{{ business.id }}/menu/categories/reorder">
+                    {% for category in menu_context.categories %}
+                        <div class="product-row">
+                            <input
+                                type="hidden"
+                                name="category_id"
+                                value="{{ category.id }}"
+                            >
+
+                            <div>
+                                <div class="product-name">
+                                    {{ category.name }}
+                                </div>
+
+                                <div class="item-meta">
+                                    {{ category.item_count }} item(s),
+                                    {{ category.sellable_count }} sellable
+                                    {%- if category.archived %}
+                                        &middot; archived
+                                    {%- endif %}
+                                </div>
+                            </div>
+
+                            <span class="muted">
+                                position {{ category.sort_order }}
+                            </span>
+                        </div>
+                    {% endfor %}
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-light btn-small">
+                            Save category order
+                        </button>
+                    </div>
+                </form>
+
+                {% for category in menu_context.categories %}
+
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/categories/{{ category.id }}"
+                          class="premium-form">
+
+                        <div class="form-grid-2">
+                            <div class="field-group field-floating">
+                                <input
+                                    id="cat-name-{{ category.id }}"
+                                    type="text"
+                                    name="name"
+                                    placeholder=" "
+                                    value="{{ category.name }}"
+                                    maxlength="100"
+                                    required
+                                >
+                                <label for="cat-name-{{ category.id }}">
+                                    Category name
+                                </label>
+                            </div>
+
+                            <div class="field-group field-floating">
+                                <input
+                                    id="cat-order-{{ category.id }}"
+                                    type="number"
+                                    name="sort_order"
+                                    placeholder=" "
+                                    value="{{ category.sort_order }}"
+                                >
+                                <label for="cat-order-{{ category.id }}">
+                                    Position (blank keeps current)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn-dark btn-small">
+                                Save name
+                            </button>
+                        </div>
+                    </form>
+
+                    {# Archiving changes state, so it is a POST. A GET
+                       link here would let a prefetcher or a link
+                       scanner take the category out of the menu. #}
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/categories/{{ category.id }}/{{ 'restore' if category.archived else 'archive' }}">
+                        <div class="form-actions">
+                            <button type="submit" class="btn-glass btn-small">
+                                {{ 'Restore category' if category.archived else 'Archive category' }}
+                            </button>
+                        </div>
+                    </form>
+
+                {% endfor %}
+
+            {% else %}
+
+                <div class="empty-state">
+                    <div class="empty-title">No categories yet</div>
+                    <p class="empty-text">
+                        Categories group your menu for customers, for
+                        example Mains, Drinks and Desserts. You can also
+                        leave items uncategorised.
+                    </p>
+                </div>
+
+            {% endif %}
+
+            <form method="POST"
+                  action="/business/{{ business.id }}/menu/categories"
+                  class="premium-form">
+
+                <div class="form-grid-2">
+                    <div class="field-group field-floating">
+                        <input id="new-cat-name"
+                               type="text"
+                               name="name"
+                               placeholder=" "
+                               maxlength="100"
+                               value="{{ form_data.get('name', '') if failed_step == 'category' else '' }}"
+                               required>
+                        <label for="new-cat-name">New category</label>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <input id="new-cat-order"
+                               type="number"
+                               name="sort_order"
+                               placeholder=" ">
+                        <label for="new-cat-order">
+                            Position (blank puts it last)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn-dark">
+                        <span>Add category</span><b>&rarr;</b>
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        {# ============================================================
+           ITEMS
+           ============================================================ #}
+
+        <div class="panel-card" id="items">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot peach"></span>
+                        Items
+                    </span>
+                    <h2>What customers can order</h2>
+                </div>
+
+                <span class="count-pill">
+                    {{ menu_context.menu_items|length }}
+                </span>
+            </div>
+
+            {% if menu_context.menu_items %}
+
+                {% for item in menu_context.menu_items %}
+
+                    <div class="panel-card" id="item-{{ item.id }}">
+
+                        <div class="panel-heading">
+                            <div>
+                                <h2>{{ item.name }}</h2>
+
+                                <div class="item-meta">
+                                    {%- if item.category %}in
+                                    {{ item.category }}{% else %}uncategorised{% endif %}
+                                    &middot; {{ item.price }}
+                                </div>
+                            </div>
+
+                            {% if item.sellable %}
+                                <span class="status-badge">
+                                    On sale
+                                </span>
+                            {% elif item.archived %}
+                                <span class="status-badge status-pending">
+                                    Archived
+                                </span>
+                            {% else %}
+                                <span class="status-badge status-pending">
+                                    {{ item.availability }}
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        {% if item.description %}
+                            <p class="muted">{{ item.description }}</p>
+                        {% endif %}
+
+                        {% if item.image_url %}
+                            <img
+                                src="{{ item.image_url }}"
+                                alt="{{ item.name }}"
+                                width="160"
+                            >
+                        {% endif %}
+
+                        <form method="POST"
+                              action="/business/{{ business.id }}/menu/items/{{ item.id }}"
+                              class="premium-form">
+
+                            <div class="form-grid-2">
+                                <div class="field-group field-floating">
+                                    <input
+                                        id="item-name-{{ item.id }}"
+                                        type="text"
+                                        name="name"
+                                        placeholder=" "
+                                        value="{{ form_data.get('name', item.name) if failed_step == 'item-' ~ item.id else item.name }}"
+                                        maxlength="150"
+                                        required
+                                    >
+                                    <label for="item-name-{{ item.id }}">
+                                        Name
+                                    </label>
+                                </div>
+
+                                <div class="field-group field-floating">
+                                    <input
+                                        id="item-price-{{ item.id }}"
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        name="price"
+                                        placeholder=" "
+                                        value="{{ form_data.get('price', item.price_value) if failed_step == 'item-' ~ item.id else item.price_value }}"
+                                        required
+                                    >
+                                    <label for="item-price-{{ item.id }}">
+                                        Price
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="field-group field-floating">
+                                <textarea
+                                    id="item-desc-{{ item.id }}"
+                                    name="description"
+                                    placeholder=" "
+                                    rows="3"
+                                    maxlength="500"
+                                >{{ form_data.get('description', item.description) if failed_step == 'item-' ~ item.id else item.description }}</textarea>
+                                <label for="item-desc-{{ item.id }}">
+                                    Description
+                                </label>
+                            </div>
+
+                            <div class="form-grid-2">
+                                <div class="field-group">
+                                    <label class="form-label"
+                                           for="item-cat-{{ item.id }}">
+                                        Category
+                                    </label>
+
+                                    <select id="item-cat-{{ item.id }}"
+                                            name="category_id">
+                                        <option value="">
+                                            No category
+                                        </option>
+
+                                        {% for category in menu_context.categories %}
+                                            {% if not category.archived %}
+                                                <option
+                                                    value="{{ category.id }}"
+                                                    {% if item.category_id == category.id %}selected{% endif %}
+                                                >{{ category.name }}</option>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                <div class="field-group">
+                                    <label class="form-label"
+                                           for="item-avail-{{ item.id }}">
+                                        Availability
+                                    </label>
+
+                                    <select id="item-avail-{{ item.id }}"
+                                            name="availability">
+                                        <option value="AVAILABLE"
+                                            {% if item.availability == 'AVAILABLE' %}selected{% endif %}>
+                                            Available
+                                        </option>
+
+                                        <option value="UNAVAILABLE"
+                                            {% if item.availability == 'UNAVAILABLE' %}selected{% endif %}>
+                                            Temporarily unavailable
+                                        </option>
+
+                                        <option value="SOLD_OUT"
+                                            {% if item.availability == 'SOLD_OUT' %}selected{% endif %}>
+                                            Sold out
+                                        </option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="form-grid-2">
+                                <div class="field-group field-floating">
+                                    <input
+                                        id="item-order-{{ item.id }}"
+                                        type="number"
+                                        name="sort_order"
+                                        placeholder=" "
+                                        value="{{ item.sort_order }}"
+                                    >
+                                    <label for="item-order-{{ item.id }}">
+                                        Position in category
+                                    </label>
+                                </div>
+
+                                <div class="field-group field-floating">
+                                    <input
+                                        id="item-image-{{ item.id }}"
+                                        type="url"
+                                        name="image_url"
+                                        placeholder=" "
+                                        value="{{ item.image_url or '' }}"
+                                        maxlength="500"
+                                    >
+                                    <label for="item-image-{{ item.id }}">
+                                        Image address (https:// or /static)
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit" class="btn-dark">
+                                    <span>Save item</span><b>&rarr;</b>
+                                </button>
+                            </div>
+                        </form>
+
+                        <form method="POST"
+                              action="/business/{{ business.id }}/menu/items/{{ item.id }}/{{ 'restore' if item.archived else 'archive' }}">
+                            <div class="form-actions">
+                                <button type="submit" class="btn-glass btn-small">
+                                    {{ 'Restore item' if item.archived else 'Archive item' }}
+                                </button>
+                            </div>
+                        </form>
+
+                        {# ----------------------------------------------------
+                           IMAGE UPLOAD
+
+                           Posts a file rather than an address. The server
+                           sniffs the bytes, names the file itself and
+                           stores only the /static URL.
+                        ---------------------------------------------------- #}
+
+                        <form method="POST"
+                              enctype="multipart/form-data"
+                              action="/business/{{ business.id }}/menu/items/{{ item.id }}/image"
+                              class="premium-form">
+
+                            <div class="field-group">
+                                <label class="form-label"
+                                       for="item-upload-{{ item.id }}">
+                                    Photograph
+                                </label>
+
+                                <input
+                                    id="item-upload-{{ item.id }}"
+                                    type="file"
+                                    name="image"
+                                    accept="image/jpeg,image/png,image/webp"
+                                >
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit"
+                                        class="btn-light btn-small">
+                                    Upload or replace
+                                </button>
+
+                                {% if item.image_url %}
+                                    <button type="submit"
+                                            name="remove_image"
+                                            value="1"
+                                            class="btn-light btn-small">
+                                        Remove image
+                                    </button>
+                                {% endif %}
+                            </div>
+                        </form>
+
+                        {# ----------------------------------------------------
+                           VARIANTS
+                        ---------------------------------------------------- #}
+
+                        {% if item.variants %}
+                            <div class="panel-heading">
+                                <h2>Options</h2>
+                            </div>
+
+                            {% for variant in item.variants %}
+                                <div class="product-row">
+                                    <div>
+                                        <div class="product-name">
+                                            {{ variant.name }}
+                                        </div>
+
+                                        <div class="item-meta">
+                                            {%- if variant.archived %}
+                                                archived
+                                            {%- elif not variant.available %}
+                                                unavailable
+                                            {%- else %}
+                                                {{ variant.adjustment }}
+                                                &rarr; {{ variant.resolved_price }}
+                                            {%- endif %}
+                                        </div>
+                                    </div>
+
+                                    {% if variant.available and not variant.archived %}
+                                        <span class="status-badge">Offered</span>
+                                    {% else %}
+                                        <span class="status-badge status-pending">
+                                            Not offered
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            {% endfor %}
+                        {% endif %}
+
+                        <form method="POST"
+                              action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants"
+                              class="premium-form">
+
+                            <div class="form-grid-2">
+                                <div class="field-group field-floating">
+                                    <input id="var-name-{{ item.id }}"
+                                           type="text"
+                                           name="name"
+                                           placeholder=" "
+                                           maxlength="100"
+                                           required>
+                                    <label for="var-name-{{ item.id }}">
+                                        Add an option (Small, Large…)
+                                    </label>
+                                </div>
+
+                                <div class="field-group field-floating">
+                                    <input id="var-adj-{{ item.id }}"
+                                           type="number"
+                                           step="0.01"
+                                           name="price_adjustment"
+                                           placeholder=" ">
+                                    <label for="var-adj-{{ item.id }}">
+                                        Price change
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit"
+                                        class="btn-light btn-small">
+                                    Add option
+                                </button>
+                            </div>
+                        </form>
+
+                        {% for variant in item.variants %}
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants/{{ variant.id }}"
+                                  class="premium-form">
+
+                                <div class="form-grid-2">
+                                    <div class="field-group field-floating">
+                                        <input
+                                            id="var-n-{{ variant.id }}"
+                                            type="text"
+                                            name="name"
+                                            placeholder=" "
+                                            value="{{ variant.name }}"
+                                            maxlength="100"
+                                            required
+                                        >
+                                        <label for="var-n-{{ variant.id }}">
+                                            Option name
+                                        </label>
+                                    </div>
+
+                                    <div class="field-group field-floating">
+                                        <input
+                                            id="var-a-{{ variant.id }}"
+                                            type="number"
+                                            step="0.01"
+                                            name="price_adjustment"
+                                            placeholder=" "
+                                            value="{{ variant.adjustment }}"
+                                        >
+                                        <label for="var-a-{{ variant.id }}">
+                                            Price change
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            class="btn-light btn-small">
+                                        Save option
+                                    </button>
+                                </div>
+                            </form>
+
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants/{{ variant.id }}/{{ 'restore' if variant.archived else 'archive' }}">
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            class="btn-glass btn-small">
+                                        {{ 'Restore option' if variant.archived else 'Archive option' }}
+                                    </button>
+                                </div>
+                            </form>
+                        {% endfor %}
+
+                        {# ----------------------------------------------------
+                           EXTRAS
+                        ---------------------------------------------------- #}
+
+                        {% if item.modifiers %}
+                            <div class="panel-heading">
+                                <h2>Extras</h2>
+                            </div>
+
+                            {% for modifier in item.modifiers %}
+                                <div class="product-row">
+                                    <div>
+                                        <div class="product-name">
+                                            {{ modifier.name }}
+                                        </div>
+
+                                        <div class="item-meta">
+                                            {%- if modifier.archived %}
+                                                archived
+                                            {%- elif not modifier.available %}
+                                                unavailable
+                                            {%- else %}
+                                                + {{ modifier.price }}
+                                            {%- endif %}
+                                        </div>
+                                    </div>
+
+                                    {% if modifier.available and not modifier.archived %}
+                                        <span class="status-badge">Offered</span>
+                                    {% else %}
+                                        <span class="status-badge status-pending">
+                                            Not offered
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            {% endfor %}
+                        {% endif %}
+
+                        <form method="POST"
+                              action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers"
+                              class="premium-form">
+
+                            <div class="form-grid-2">
+                                <div class="field-group field-floating">
+                                    <input id="mod-name-{{ item.id }}"
+                                           type="text"
+                                           name="name"
+                                           placeholder=" "
+                                           maxlength="100"
+                                           required>
+                                    <label for="mod-name-{{ item.id }}">
+                                        Add an extra (Fries, Extra cheese…)
+                                    </label>
+                                </div>
+
+                                <div class="field-group field-floating">
+                                    <input id="mod-price-{{ item.id }}"
+                                           type="number"
+                                           step="0.01"
+                                           min="0"
+                                           name="price"
+                                           placeholder=" "
+                                           value="0">
+                                    <label for="mod-price-{{ item.id }}">
+                                        Extra price
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit"
+                                        class="btn-light btn-small">
+                                    Add extra
+                                </button>
+                            </div>
+                        </form>
+
+                        {% for modifier in item.modifiers %}
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers/{{ modifier.id }}"
+                                  class="premium-form">
+
+                                <div class="form-grid-2">
+                                    <div class="field-group field-floating">
+                                        <input
+                                            id="mod-n-{{ modifier.id }}"
+                                            type="text"
+                                            name="name"
+                                            placeholder=" "
+                                            value="{{ modifier.name }}"
+                                            maxlength="100"
+                                            required
+                                        >
+                                        <label for="mod-n-{{ modifier.id }}">
+                                            Extra name
+                                        </label>
+                                    </div>
+
+                                    <div class="field-group field-floating">
+                                        <input
+                                            id="mod-p-{{ modifier.id }}"
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            name="price"
+                                            placeholder=" "
+                                            value="{{ modifier.price }}"
+                                        >
+                                        <label for="mod-p-{{ modifier.id }}">
+                                            Extra price
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            class="btn-light btn-small">
+                                        Save extra
+                                    </button>
+                                </div>
+                            </form>
+
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers/{{ modifier.id }}/{{ 'restore' if modifier.archived else 'archive' }}">
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            class="btn-glass btn-small">
+                                        {{ 'Restore extra' if modifier.archived else 'Archive extra' }}
+                                    </button>
+                                </div>
+                            </form>
+                        {% endfor %}
+
+                    </div>
+
+                {% endfor %}
+
+            {% else %}
+
+                <div class="empty-state">
+                    <div class="empty-title">Your menu is empty</div>
+
+                    <p class="empty-text">
+                        Add your first item below. Until you do, your
+                        assistant cannot take orders.
+                    </p>
+                </div>
+
+            {% endif %}
+
+            {# ============================================================
+               NEW ITEM
+               ============================================================ #}
+
+            <form method="POST"
+                  action="/business/{{ business.id }}/menu/items"
+                  class="premium-form">
+
+                <div class="form-grid-2">
+                    <div class="field-group field-floating">
+                        <input id="new-item-name"
+                               type="text"
+                               name="name"
+                               placeholder=" "
+                               maxlength="150"
+                               value="{{ form_data.get('name', '') if failed_step == 'item' else '' }}"
+                               required>
+                        <label for="new-item-name">New item name</label>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <input id="new-item-price"
+                               type="number"
+                               step="0.01"
+                               min="0"
+                               name="price"
+                               placeholder=" "
+                               value="{{ form_data.get('price', '') if failed_step == 'item' else '' }}"
+                               required>
+                        <label for="new-item-price">Price</label>
+                    </div>
+                </div>
+
+                <div class="field-group field-floating">
+                    <textarea id="new-item-desc"
+                              name="description"
+                              placeholder=" "
+                              rows="3"
+                              maxlength="500">{{ form_data.get('description', '') if failed_step == 'item' else '' }}</textarea>
+                    <label for="new-item-desc">Description</label>
+                </div>
+
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label class="form-label" for="new-item-cat">
+                            Category
+                        </label>
+
+                        <select id="new-item-cat" name="category_id">
+                            <option value="">No category</option>
+
+                            {% for category in menu_context.categories %}
+                                {% if not category.archived %}
+                                    <option value="{{ category.id }}">
+                                        {{ category.name }}
+                                    </option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="field-group">
+                        <label class="form-label" for="new-item-avail">
+                            Availability
+                        </label>
+
+                        <select id="new-item-avail" name="availability">
+                            <option value="AVAILABLE">Available</option>
+                            <option value="UNAVAILABLE">
+                                Temporarily unavailable
+                            </option>
+                            <option value="SOLD_OUT">Sold out</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn-dark">
+                        <span>Add menu item</span><b>&rarr;</b>
+                    </button>
+                </div>
+            </form>
+        </div>
+
+    </div>
+</section>
+{% endblock %}

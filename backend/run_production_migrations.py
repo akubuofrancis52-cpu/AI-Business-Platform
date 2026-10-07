@@ -53,6 +53,9 @@ SHARED_MIGRATIONS = [
     # Phase 1.1 restaurant onboarding: profile/hours columns and the
     # onboarding pointer table. Supports both backends.
     "upgrade_onboarding_schema.py",
+    # Phase 1.2 menu management: categories, variants, extras, item
+    # availability/archive/order columns. Supports both backends.
+    "upgrade_menu_schema.py",
 ]
 
 POSTGRESQL_MIGRATIONS = [

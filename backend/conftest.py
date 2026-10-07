@@ -87,6 +87,10 @@ def isolated_database():
     import models.order_notification
     # Phase 1.1 restaurant onboarding.
     import models.restaurant_onboarding
+    # Phase 1.2 menu management.
+    import models.menu_category
+    import models.menu_item_variant
+    import models.menu_item_modifier
 
     with app.app_context():
         db.create_all()

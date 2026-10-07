@@ -531,6 +531,23 @@
         <div class="quick-actions">
 
             <a
+                href="/business/{{ business.id }}/menu"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    &#9776;
+                </div>
+
+                <div class="quick-card-title">
+                    Manage Menu
+                </div>
+
+                <div class="quick-card-text">
+                    Categories, prices and availability
+                </div>
+            </a>
+
+            <a
                 href="/business/{{ business.id }}/menu/create"
                 class="quick-card"
             >
@@ -742,13 +759,19 @@
                                     Edit
                                 </a>
 
-                                <a
-                                    href="/menu/{{ item.id }}/delete"
-                                    class="dashboard-action"
-                                    onclick="return confirm('Delete this menu item?')"
+                                <form
+                                    method="POST"
+                                    action="/business/{{ business.id }}/menu/items/{{ item.id }}/{{ 'restore' if item.is_archived else 'archive' }}"
+                                    style="display:inline;"
+                                    onsubmit="return confirm('{{ 'Restore' if item.is_archived else 'Archive' }} this menu item?')"
                                 >
-                                    Delete
-                                </a>
+                                    <button
+                                        type="submit"
+                                        class="dashboard-action"
+                                    >
+                                        {{ 'Restore' if item.is_archived else 'Archive' }}
+                                    </button>
+                                </form>
 
                             </td>
 

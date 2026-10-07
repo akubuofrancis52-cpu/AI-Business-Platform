@@ -32,6 +32,14 @@ instance/*.db
 *.working
 *.before_paydunya_return_fix
 
+# Phase 1.2 owner-uploaded menu images.
+#
+# These are written under the tracked static/ tree at runtime, one
+# directory per business. They are user content and deployment state,
+# not source: committing them would put restaurant photographs into
+# the repository and leave every deployment's uploads in history.
+static/images/menu/
+
 # Python test/cache
 .pytest_cache/
 .coverage

@@ -2,6 +2,7 @@ from datetime import datetime
 
 from models.business import Business
 from models.menu import Menu
+from services.menu.service import menu_ordering_order
 
 from services.ai.menu_intelligence import (
     search_menu
@@ -37,10 +38,7 @@ def build_restaurant_prompt(
     menu = Menu.query.filter_by(
         business_id=business_id,
         available=True
-    ).order_by(
-        Menu.category.asc(),
-        Menu.name.asc()
-    ).all()
+    ).order_by(*menu_ordering_order()).all()
 
     # ==========================
     # BUILD STRUCTURED MENU

@@ -66,6 +66,7 @@ from services.turn_idempotency import add_conversation_once
 import services.whatsapp_lease
 from services.inventory import reserve_inventory_for_order, consume_inventory_for_order, release_inventory_for_order
 from services.onboarding import service as onboarding_service
+from services.menu import service as menu_service
 
 # ============================================================
 # PHASE 1 — RESTAURANT OPERATIONS CORE
@@ -1546,10 +1547,7 @@ def process_whatsapp_audio(
                 Menu.business_id == business_id,
                 Menu.available.is_(True),
             )
-            .order_by(
-                Menu.category.asc(),
-                Menu.name.asc(),
-            )
+            .order_by(*menu_service.menu_ordering_order())
             .limit(100)
             .all()
         )
@@ -3898,12 +3896,711 @@ def create_order(
 
 
 # ============================================================
-# CREATE MENU ITEM
+# MENU MANAGEMENT (PHASE 1.2)
 # ============================================================
+#
+# One canonical menu. These routes are the only place the owner-facing
+# menu is written, and they go through services.menu.service, which
+# owns the three columns the AI and the ordering pipeline read:
+# `category`, `available` and `price`. A change made here is visible to
+# `get_restaurant_context()`, the prompt builder, the order extractor
+# and the order executor immediately, because all four read the same
+# rows.
+#
+# Tenancy is resolved once per request, from the session, and every
+# subsequent lookup is filtered by that business_id. Nothing below
+# reads a row by id alone, so a client-supplied business_id or menu_id
+# cannot select another restaurant's data: an id belonging to another
+# tenant resolves to nothing and answers 404, the same as a row that
+# does not exist.
+
+
+def _menu_business_or_none(business_id):
+    """
+    Owner session only. Returns None for a business the session does
+    not own, and every route here refuses on None, so authorisation
+    cannot be forgotten at a call site.
+    """
+
+    if "user_id" not in session:
+        return None
+
+    return Business.query.filter_by(
+        id=business_id,
+        owner_id=session["user_id"],
+    ).first()
+
+
+def _menu_owner_required():
+    """
+    Shared preamble. Returns (business, error_response); exactly one
+    of the two is ever non-None.
+    """
+
+    if "user_id" not in session:
+
+        return None, redirect("/login")
+
+    business = _menu_business_or_none(request.view_args["business_id"])
+
+    if business is None:
+
+        return None, ("Menu not found", 404)
+
+    return business, None
+
+
+def _menu_redirect(business, anchor="menu"):
+    return redirect(
+        f"/business/{business.id}/menu#{anchor}"
+    )
+
+
+def _menu_error_page(business, messages, step):
+    """
+    A rejected submission re-renders the management page with the
+    owner's input intact rather than bouncing them to a bare error.
+    """
+
+    db.session.rollback()
+
+    return (
+        render_template(
+            "menu_manage.html",
+            business=business,
+            menu_context=menu_service.build_management_view(
+                business
+            ),
+            error=" ".join(messages),
+            failed_step=step,
+            form_data=request.form.to_dict(),
+        ),
+        400,
+    )
+
+
+# ------------------------------------------------------------
+# MANAGEMENT PAGE
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu",
+    methods=["GET"],
+)
+def menu_manage(business_id):
+
+    if "user_id" not in session:
+
+        return redirect("/login")
+
+    business = _menu_business_or_none(business_id)
+
+    if business is None:
+
+        return "Menu not found", 404
+
+    return render_template(
+        "menu_manage.html",
+        business=business,
+        menu_context=menu_service.build_management_view(
+            business
+        ),
+        error=None,
+        failed_step=None,
+        form_data={},
+    )
+
+
+# ------------------------------------------------------------
+# CATEGORIES
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/categories",
+    methods=["POST"],
+)
+def menu_category_create(business_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.create_category(
+            business,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, "category"
+        )
+
+    return _menu_redirect(business, "categories")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/categories/"
+    "<int:category_id>",
+    methods=["POST"],
+)
+def menu_category_update(business_id, category_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.rename_category(
+            business,
+            category_id,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"category-{category_id}"
+        )
+
+    return _menu_redirect(business, "categories")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/categories/reorder",
+    methods=["POST"],
+)
+def menu_category_reorder(business_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.reorder_categories(
+            business,
+            request.form.getlist("category_id"),
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, "categories"
+        )
+
+    return _menu_redirect(business, "categories")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/categories/"
+    "<int:category_id>/archive",
+    methods=["POST"],
+)
+def menu_category_archive(business_id, category_id):
+
+    return _menu_category_set_archived(
+        business_id, category_id, True
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/categories/"
+    "<int:category_id>/restore",
+    methods=["POST"],
+)
+def menu_category_restore(business_id, category_id):
+
+    return _menu_category_set_archived(
+        business_id, category_id, False
+    )
+
+
+def _menu_category_set_archived(business_id, category_id, archived):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.set_category_archived(
+            business,
+            category_id,
+            archived,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"category-{category_id}"
+        )
+
+    return _menu_redirect(business, "categories")
+
+
+# ------------------------------------------------------------
+# ITEMS
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/items",
+    methods=["POST"],
+)
+def menu_item_create(business_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.create_menu_item(
+            business,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, "item"
+        )
+
+    return _menu_redirect(business, "items")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>",
+    methods=["POST"],
+)
+def menu_item_update(business_id, menu_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.update_menu_item(
+            business,
+            menu_id,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/reorder",
+    methods=["POST"],
+)
+def menu_item_reorder(business_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.reorder_items(
+            business,
+            request.form.getlist("menu_id"),
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, "items"
+        )
+
+    return _menu_redirect(business, "items")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>/archive",
+    methods=["POST"],
+)
+def menu_item_archive(business_id, menu_id):
+
+    return _menu_item_set_archived(business_id, menu_id, True)
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>/restore",
+    methods=["POST"],
+)
+def menu_item_restore(business_id, menu_id):
+
+    return _menu_item_set_archived(business_id, menu_id, False)
+
+
+def _menu_item_set_archived(business_id, menu_id, archived):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.set_item_archived(
+            business,
+            menu_id,
+            archived,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+# ------------------------------------------------------------
+# VARIANTS
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/variants",
+    methods=["POST"],
+)
+def menu_variant_create(business_id, menu_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.create_variant(
+            business,
+            menu_id,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/variants/<int:variant_id>",
+    methods=["POST"],
+)
+def menu_variant_update(business_id, menu_id, variant_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        variant = menu_service.get_variant(
+            business, menu_id, variant_id
+        )
+
+        menu_service.update_variant(
+            business, variant.id, request.form
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/variants/<int:variant_id>/archive",
+    methods=["POST"],
+)
+def menu_variant_archive(business_id, menu_id, variant_id):
+
+    return _menu_option_archive(
+        business_id, menu_id, variant_id, "variant"
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/variants/<int:variant_id>/restore",
+    methods=["POST"],
+)
+def menu_variant_restore(business_id, menu_id, variant_id):
+
+    return _menu_option_archive(
+        business_id, menu_id, variant_id, "variant", archived=False
+    )
+
+
+# ------------------------------------------------------------
+# EXTRAS / MODIFIERS
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/modifiers",
+    methods=["POST"],
+)
+def menu_modifier_create(business_id, menu_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        menu_service.create_modifier(
+            business,
+            menu_id,
+            request.form,
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/modifiers/<int:modifier_id>",
+    methods=["POST"],
+)
+def menu_modifier_update(business_id, menu_id, modifier_id):
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        modifier = menu_service.get_modifier(
+            business, menu_id, modifier_id
+        )
+
+        menu_service.update_modifier(
+            business, modifier.id, request.form
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/modifiers/<int:modifier_id>/archive",
+    methods=["POST"],
+)
+def menu_modifier_archive(business_id, menu_id, modifier_id):
+
+    return _menu_option_archive(
+        business_id, menu_id, modifier_id, "modifier"
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>"
+    "/modifiers/<int:modifier_id>/restore",
+    methods=["POST"],
+)
+def menu_modifier_restore(business_id, menu_id, modifier_id):
+
+    return _menu_option_archive(
+        business_id, menu_id, modifier_id, "modifier",
+        archived=False,
+    )
+
+
+def _menu_option_archive(
+    business_id,
+    menu_id,
+    option_id,
+    kind,
+    archived=True,
+):
+    """
+    Archive or restore one variant or extra, scoped through its own
+    parent item so another tenant's option id resolves to nothing.
+    """
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    try:
+
+        if kind == "variant":
+
+            resolved = menu_service.get_variant(
+                business, menu_id, option_id
+            )
+
+            menu_service.set_variant_archived(
+                business, resolved.id, archived
+            )
+
+        else:
+
+            resolved = menu_service.get_modifier(
+                business, menu_id, option_id
+            )
+
+            menu_service.set_modifier_archived(
+                business, resolved.id, archived
+            )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+# ------------------------------------------------------------
+# IMAGES
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/items/<int:menu_id>/image",
+    methods=["POST"],
+)
+def menu_item_image(business_id, menu_id):
+
+    """
+    Upload, replace or remove a menu photograph.
+
+    Files are written under the existing /static tree, addressed by
+    business so one restaurant can never overwrite another's image,
+    and named by a generated token rather than by anything the client
+    supplied, so the client cannot choose a filename or a path. Only
+    the resulting /static URL is ever stored or shown; the path on
+    disk is never exposed.
+    """
+
+    business, failure = _menu_owner_required()
+
+    if failure is not None:
+        return failure
+
+    menu = menu_service.get_menu_item(business.id, menu_id)
+
+    if menu is None:
+
+        return "Menu not found", 404
+
+    try:
+
+        if "remove_image" in request.form:
+
+            menu_service.remove_item_image(business, menu)
+
+        else:
+
+            upload = request.files.get("image")
+
+            if upload is None or not upload.filename:
+
+                raise menu_service.MenuError(
+                    "Choose an image to upload."
+                )
+
+            menu_service.store_item_image(
+                business, menu, upload
+            )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return _menu_error_page(
+            business, exc.messages, f"item-{menu_id}"
+        )
+
+    return _menu_redirect(business, f"item-{menu_id}")
+
+
+# ------------------------------------------------------------
+# LEGACY ENTRY POINTS
+#
+# The dashboard and the AI's frontend actions already link to these
+# two paths, so they stay. What changed is that they no longer trust
+# the browser: the price is validated, an unparseable one is a 400 with
+# a message rather than a 500 traceback, and the restaurant always
+# comes from the session.
+# ------------------------------------------------------------
 
 @app.route(
     "/business/<int:business_id>/menu/create",
-    methods=["GET", "POST"]
+    methods=["GET", "POST"],
 )
 def create_menu(
     business_id
@@ -3915,47 +4612,39 @@ def create_menu(
             "/login"
         )
 
-    business = Business.query.filter_by(
-        id=business_id,
-        owner_id=session["user_id"]
-    ).first()
+    business = _menu_business_or_none(business_id)
 
     if not business:
 
-        return "Business not found"
+        return "Business not found", 404
 
     if request.method == "POST":
 
-        menu = Menu(
+        try:
 
-            name=request.form.get(
-                "name"
-            ),
+            menu_service.create_menu_item(
+                business,
+                request.form,
+            )
 
-            description=request.form.get(
-                "description"
-            ),
+            db.session.commit()
 
-            price=float(
-                request.form.get(
-                    "price"
-                )
-            ),
+        except menu_service.MenuError as exc:
 
-            category=request.form.get(
-                "category"
-            ),
+            db.session.rollback()
 
-            available=True,
-
-            business_id=business.id
-        )
-
-        db.session.add(
-            menu
-        )
-
-        db.session.commit()
+            return (
+                render_template(
+                    "create_menu.html",
+                    business=business,
+                    error=" ".join(exc.messages),
+                    form_data=request.form.to_dict(),
+                    categories=menu_service.list_categories(
+                        business.id
+                    ),
+                ),
+                400,
+            )
 
         return redirect(
             f"/business/{business.id}"
@@ -3963,17 +4652,18 @@ def create_menu(
 
     return render_template(
         "create_menu.html",
-        business=business
+        business=business,
+        error=None,
+        form_data={},
+        categories=menu_service.list_categories(
+            business.id
+        ),
     )
 
 
-# ============================================================
-# EDIT MENU
-# ============================================================
-
 @app.route(
     "/menu/<int:menu_id>/edit",
-    methods=["GET", "POST"]
+    methods=["GET", "POST"],
 )
 def edit_menu(
     menu_id
@@ -3985,40 +4675,58 @@ def edit_menu(
             "/login"
         )
 
-    menu = Menu.query.get_or_404(
-        menu_id
-    )
+    # Resolved through the owner's businesses rather than fetched by
+    # id first. The old code did `Menu.query.get_or_404(menu_id)` and
+    # checked ownership afterwards, which both confirmed that somebody
+    # else's item exists and answered "Unauthorized" with HTTP 200.
+    menu = None
 
-    business = Business.query.filter_by(
-        id=menu.business_id,
+    for business in Business.query.filter_by(
         owner_id=session["user_id"]
-    ).first()
+    ).all():
 
-    if not business:
+        menu = menu_service.get_menu_item(
+            business.id, menu_id
+        )
 
-        return "Unauthorized"
+        if menu is not None:
+            break
+
+    if menu is None:
+
+        return "Menu not found", 404
+
+    business = menu.business
 
     if request.method == "POST":
 
-        menu.name = request.form.get(
-            "name"
-        )
+        try:
 
-        menu.description = request.form.get(
-            "description"
-        )
-
-        menu.price = float(
-            request.form.get(
-                "price"
+            menu_service.update_menu_item(
+                business,
+                menu.id,
+                request.form,
             )
-        )
 
-        menu.category = request.form.get(
-            "category"
-        )
+            db.session.commit()
 
-        db.session.commit()
+        except menu_service.MenuError as exc:
+
+            db.session.rollback()
+
+            return (
+                render_template(
+                    "edit_menu.html",
+                    menu=menu,
+                    business=business,
+                    error=" ".join(exc.messages),
+                    form_data=request.form.to_dict(),
+                    categories=menu_service.list_categories(
+                        business.id
+                    ),
+                ),
+                400,
+            )
 
         return redirect(
             f"/business/{business.id}"
@@ -4026,20 +4734,36 @@ def edit_menu(
 
     return render_template(
         "edit_menu.html",
-        menu=menu
+        menu=menu,
+        business=business,
+        error=None,
+        form_data={},
+        categories=menu_service.list_categories(
+            business.id
+        ),
     )
 
 
-# ============================================================
-# DELETE MENU
-# ============================================================
-
 @app.route(
-    "/menu/<int:menu_id>/delete"
+    "/menu/<int:menu_id>/delete",
+    methods=["POST"],
 )
 def delete_menu(
     menu_id
 ):
+    """
+    Retired to an archive.
+
+    This used to be a GET that destroyed the row and its recipe, which
+    meant any link, prefetch or image loader pointing at it deleted a
+    menu item. It is now a POST that archives, so the owner can bring
+    the item back, and the recipe is still attached.
+    """
+
+    return _legacy_menu_archive(menu_id)
+
+
+def _legacy_menu_archive(menu_id):
 
     if "user_id" not in session:
 
@@ -4047,29 +4771,52 @@ def delete_menu(
             "/login"
         )
 
-    menu = Menu.query.get_or_404(
-        menu_id
-    )
+    menu = None
+    business = None
 
-    business = Business.query.filter_by(
-        id=menu.business_id,
+    for candidate in Business.query.filter_by(
         owner_id=session["user_id"]
-    ).first()
+    ).all():
 
-    if not business:
+        menu = menu_service.get_menu_item(
+            candidate.id, menu_id
+        )
 
-        return "Unauthorized"
+        if menu is not None:
+            business = candidate
+            break
 
-    db.session.delete(
-        menu
-    )
+    if menu is None or business is None:
 
-    db.session.commit()
+        return "Menu not found", 404
+
+    try:
+
+        menu_service.set_item_archived(
+            business, menu.id, True
+        )
+
+        db.session.commit()
+
+    except menu_service.MenuError as exc:
+
+        return (
+            render_template(
+                "menu_manage.html",
+                business=business,
+                menu_context=menu_service.build_management_view(
+                    business
+                ),
+                error=" ".join(exc.messages),
+                failed_step=None,
+                form_data={},
+            ),
+            400,
+        )
 
     return redirect(
-        f"/business/{business.id}"
+        f"/business/{business.id}/menu#items"
     )
-
 
 # ============================================================
 # CUSTOMERS CRM
@@ -4453,17 +5200,18 @@ def _render_onboarding(
     status=200,
 ):
 
-    menu_count = Menu.query.filter_by(
-        business_id=business.id
-    ).count()
+    menu_count = menu_service.active_menu_count(business.id)
 
+    # The same definition the count uses, so the wizard cannot show an
+    # archived item next to a checklist that does not count it.
     menu_items = (
         Menu.query
-        .filter_by(business_id=business.id)
-        .order_by(
-            Menu.category.asc(),
-            Menu.name.asc(),
+        .filter(
+            Menu.business_id == business.id,
+            Menu.archived_at.is_(None),
+            Menu.available.is_(True),
         )
+        .order_by(*menu_service.menu_ordering_order())
         .all()
     )
 
@@ -4669,9 +5417,7 @@ def onboarding_save_step(business_id, step):
                     None
                 )
 
-        menu_count = Menu.query.filter_by(
-            business_id=business.id
-        ).count()
+        menu_count = menu_service.active_menu_count(business.id)
 
         completion = onboarding_service.step_completion(
             business,
@@ -4743,9 +5489,7 @@ def onboarding_test_ai(business_id):
             timezone.utc
         )
 
-        menu_count = Menu.query.filter_by(
-            business_id=business.id
-        ).count()
+        menu_count = menu_service.active_menu_count(business.id)
 
         completion = onboarding_service.step_completion(
             business,
@@ -4795,9 +5539,7 @@ def onboarding_go_live(business_id):
         business
     )
 
-    menu_count = Menu.query.filter_by(
-        business_id=business.id
-    ).count()
+    menu_count = menu_service.active_menu_count(business.id)
 
     checklist = onboarding_service.build_checklist(
         business,
@@ -4857,9 +5599,7 @@ def onboarding_status(business_id):
         business
     )
 
-    menu_count = Menu.query.filter_by(
-        business_id=business.id
-    ).count()
+    menu_count = menu_service.active_menu_count(business.id)
 
     state = onboarding_service.build_state(
         business,

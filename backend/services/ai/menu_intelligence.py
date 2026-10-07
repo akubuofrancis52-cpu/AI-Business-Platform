@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 from sqlalchemy.orm import load_only
 
 from models.menu import Menu
+from services.menu.service import menu_ordering_order
 from models.customer_preference import CustomerPreference
 from services.ai.order_text import (
     normalize_text as _normalize_order_text,
@@ -500,10 +501,7 @@ def get_menu_items(
             Menu.business_id == business_id,
             Menu.available.is_(True),
         )
-        .order_by(
-            Menu.category.asc(),
-            Menu.name.asc(),
-        )
+        .order_by(*menu_ordering_order())
         .all()
     )
 

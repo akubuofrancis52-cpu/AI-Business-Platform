@@ -2,6 +2,12 @@
 
 {% block title %}Edit Menu Item • Botify{% endblock %}
 
+{#
+    Reached from the dashboard's item rows. Resolves the item through
+    the owner's businesses, so another tenant's item id is a 404 rather
+    than a page describing somebody else's menu.
+#}
+
 {% block content %}
 <section class="creation-page">
     <div class="creation-shell auth-wide">
@@ -10,9 +16,22 @@
                 <span class="eyebrow-dot peach"></span>
                 Menu management
             </span>
+
             <h1>Edit your menu item.</h1>
-            <p>Keep the details accurate so your team and AI assistant always work from the right menu.</p>
+
+            <p>
+                Keep the details accurate so your team and AI assistant
+                always work from the right menu.
+            </p>
         </div>
+
+        {% if error %}
+            <div class="flash-messages">
+                <div class="flash-message error" role="alert">
+                    {{ error }}
+                </div>
+            </div>
+        {% endif %}
 
         <div class="form-panel glass shadow-soft">
             <div class="form-panel-head">
@@ -23,36 +42,96 @@
                     </span>
                     <h2>{{ menu.name }}</h2>
                 </div>
-                <a href="/business/{{ menu.business_id }}" class="btn-glass">← Dashboard</a>
+
+                <a href="/business/{{ business.id }}/menu"
+                   class="btn-glass">
+                    &larr; Full menu
+                </a>
             </div>
 
             <form method="POST" class="premium-form">
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
-                        <input id="name" type="text" name="name" placeholder=" " value="{{ menu.name }}" required>
+                        <input id="name" type="text" name="name"
+                               placeholder=" " maxlength="150" required
+                               value="{{ form_data.get('name', menu.name) }}">
                         <label for="name">Item name</label>
                     </div>
+
                     <div class="field-group field-floating">
-                        <input id="category" type="text" name="category" placeholder=" " value="{{ menu.category or '' }}">
-                        <label for="category">Category</label>
+                        <input id="category" type="text" name="category"
+                               placeholder=" " maxlength="100"
+                               value="{{ form_data.get('category', menu.category or '') }}">
+                        <label for="category">Category name</label>
                     </div>
                 </div>
 
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
-                        <input id="price" type="number" step="0.01" min="0" name="price" placeholder=" " value="{{ menu.price }}" required>
+                        <input id="price" type="number" step="0.01" min="0"
+                               name="price" placeholder=" " required
+                               value="{{ form_data.get('price', menu.price) }}">
                         <label for="price">Price (FCFA)</label>
                     </div>
+
                     <div class="field-group">
-                        <label class="form-label" for="description">Description</label>
-                        <textarea id="description" name="description" rows="4" placeholder="Describe this menu item">{{ menu.description or '' }}</textarea>
+                        <label class="form-label" for="description">
+                            Description
+                        </label>
+                        <textarea id="description" name="description"
+                                  rows="4" maxlength="500"
+                                  placeholder="Describe this menu item">{{ form_data.get('description', menu.description or '') }}</textarea>
+                    </div>
+                </div>
+
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label class="form-label" for="category_id">
+                            Managed category
+                        </label>
+
+                        <select id="category_id" name="category_id">
+                            <option value="">No category</option>
+
+                            {% for category in categories %}
+                                <option value="{{ category.id }}"
+                                    {% if menu.category_id == category.id %}selected{% endif %}>
+                                    {{ category.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="field-group">
+                        <label class="form-label" for="availability">
+                            Availability
+                        </label>
+
+                        <select id="availability" name="availability">
+                            <option value="AVAILABLE"
+                                {% if menu.availability == 'AVAILABLE' %}selected{% endif %}>
+                                Available
+                            </option>
+                            <option value="UNAVAILABLE"
+                                {% if menu.availability == 'UNAVAILABLE' %}selected{% endif %}>
+                                Temporarily unavailable
+                            </option>
+                            <option value="SOLD_OUT"
+                                {% if menu.availability == 'SOLD_OUT' %}selected{% endif %}>
+                                Sold out
+                            </option>
+                        </select>
                     </div>
                 </div>
 
                 <div class="form-actions">
-                    <a href="/business/{{ menu.business_id }}" class="btn-glass">Cancel</a>
+                    <a href="/business/{{ business.id }}/menu"
+                       class="btn-glass">
+                        Full menu manager
+                    </a>
+
                     <button type="submit" class="btn-dark magnetic-target">
-                        <span>Save changes</span><b>↗</b>
+                        <span>Save changes</span><b>&rarr;</b>
                     </button>
                 </div>
             </form>
