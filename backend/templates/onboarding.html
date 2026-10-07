@@ -1,0 +1,833 @@
+{% extends "base.html" %}
+
+{% block title %}Set up {{ business.name }} • Botify{% endblock %}
+
+{#
+    The wizard shell.
+
+    Everything rendered here is computed server-side by
+    services.onboarding.service.build_state(), which derives each step
+    from real configuration. This template therefore never decides
+    whether a step is done: it only shows what the service reported.
+
+    Every form posts to /onboarding/save/<step>, where the value is
+    re-validated and written to this tenant's own Business row. The
+    restaurant is always taken from the URL, never from a hidden
+    field, so a tampered form cannot target another tenant.
+#}
+
+{% block content %}
+<section class="creation-page">
+    <div class="creation-shell auth-wide">
+
+        <div class="creation-hero glass-deep shadow-float">
+            <span class="eyebrow-pill centered">
+                <span class="eyebrow-dot mint"></span>
+                Restaurant setup
+            </span>
+
+            <h1>{{ business.name }}</h1>
+
+            <p>
+                {{ state.progress_percent }}% configured.
+                Complete each step below and your AI assistant will be
+                able to take real orders for this restaurant.
+            </p>
+
+            {% if state.went_live %}
+                <p><strong>Your restaurant is live.</strong></p>
+            {% elif state.open_now == true %}
+                <p>Your restaurant is currently marked open.</p>
+            {% elif state.open_now == false %}
+                <p>Your restaurant is currently marked closed.</p>
+            {% else %}
+                <p>
+                    Opening hours are not saved yet, so availability
+                    cannot be answered.
+                </p>
+            {% endif %}
+        </div>
+
+        {% if error %}
+            <div class="flash-messages">
+                <div class="flash-message error" role="alert">
+                    {{ error }}
+                </div>
+            </div>
+        {% endif %}
+
+        {% if notice %}
+            <div class="flash-messages">
+                <div class="flash-message success" role="status">
+                    {{ notice }}
+                </div>
+            </div>
+        {% endif %}
+
+        {# ============================================================
+           STEP RAIL
+           ============================================================ #}
+
+        <div class="panel-card">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Progress
+                    </span>
+                    <h2>Setup steps</h2>
+                </div>
+
+                <span class="count-pill">
+                    {{ state.progress_percent }}%
+                </span>
+            </div>
+
+            <div class="dashboard-grid">
+                {% for step in state.steps %}
+                    <a
+                        class="dashboard-card"
+                        href="/business/{{ business.id }}/onboarding?step={{ step.key }}"
+                    >
+                        <span class="count-pill">
+                            {{ step.number }}
+                        </span>
+
+                        <strong>{{ step.label }}</strong>
+
+                        {% if step.key == state.current_step %}
+                            <span class="item-meta">You are here</span>
+                        {% elif step.done %}
+                            <span class="item-meta">Complete</span>
+                        {% else %}
+                            <span class="item-meta">Not done yet</span>
+                        {% endif %}
+                    </a>
+                {% endfor %}
+            </div>
+        </div>
+
+        {# ============================================================
+           STEP 1 — RESTAURANT INFORMATION
+           ============================================================ #}
+
+        {% if state.current_step == "restaurant-info" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            Step 1
+                        </span>
+                        <h2>Restaurant information</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Customers see these details, and your AI assistant
+                    uses them when it answers a question about this
+                    restaurant.
+                </p>
+
+                <form
+                    method="POST"
+                    action="/business/{{ business.id }}/onboarding/save/restaurant-info"
+                    class="premium-form"
+                >
+                    <div class="form-grid-2">
+                        <div class="field-group field-floating">
+                            <input
+                                id="ob-name"
+                                type="text"
+                                name="name"
+                                placeholder=" "
+                                value="{{ form_data.get('name', business.name or '') }}"
+                                maxlength="150"
+                                required
+                            >
+                            <label for="ob-name">Restaurant name</label>
+                        </div>
+
+                        <div class="field-group field-floating">
+                            <input
+                                id="ob-business-type"
+                                type="text"
+                                name="business_type"
+                                placeholder=" "
+                                value="{{ form_data.get('business_type', business.business_type or '') }}"
+                                maxlength="50"
+                                required
+                            >
+                            <label for="ob-business-type">Business type</label>
+                        </div>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <input
+                            id="ob-address"
+                            type="text"
+                            name="address"
+                            placeholder=" "
+                            value="{{ form_data.get('address', business.address or '') }}"
+                            maxlength="255"
+                            required
+                        >
+                        <label for="ob-address">Address</label>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <input
+                            id="ob-phone"
+                            type="text"
+                            name="phone"
+                            placeholder=" "
+                            value="{{ form_data.get('phone', business.phone or '') }}"
+                            maxlength="30"
+                            required
+                        >
+                        <label for="ob-phone">Contact phone</label>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <textarea
+                            id="ob-description"
+                            name="description"
+                            placeholder=" "
+                            rows="4"
+                            maxlength="500"
+                        >{{ form_data.get('description', business.description or '') }}</textarea>
+                        <label for="ob-description">
+                            Description (optional)
+                        </label>
+                    </div>
+
+                    <div class="form-actions">
+                        <a
+                            class="btn-glass"
+                            href="/business/{{ business.id }}"
+                        >Cancel</a>
+
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Save &amp; continue</span><b>&rarr;</b>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 2 — OPENING HOURS
+           ============================================================ #}
+
+        {% if state.current_step == "opening-hours" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot sky"></span>
+                            Step 2
+                        </span>
+                        <h2>Opening hours</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Tick a day and enter the times you open and close.
+                    Closing time must be after opening time. These hours
+                    are what your assistant uses when a customer asks
+                    whether you are open.
+                </p>
+
+                <form
+                    method="POST"
+                    action="/business/{{ business.id }}/onboarding/save/opening-hours"
+                    class="premium-form"
+                >
+                    <div class="form-grid-4 item-meta">
+                        <span>Day</span>
+                        <span>Open</span>
+                        <span>Opens</span>
+                        <span>Closes</span>
+                    </div>
+
+                    {% for row in hours_rows %}
+                        <div class="form-grid-4">
+                            <span class="form-label" id="ob-day-{{ row.key }}-label">
+                                {{ row.label }}
+                            </span>
+
+                            <div class="field-group">
+                                <input
+                                    id="ob-day-{{ row.key }}-open"
+                                    type="checkbox"
+                                    name="{{ row.key }}-open"
+                                    value="1"
+                                    {% if not row.closed %}checked{% endif %}
+                                    aria-labelledby="ob-day-{{ row.key }}-label"
+                                >
+                            </div>
+
+                            <div class="field-group">
+                                <input
+                                    id="ob-day-{{ row.key }}-from"
+                                    type="time"
+                                    name="{{ row.key }}-from"
+                                    value="{{ row.from }}"
+                                >
+                            </div>
+
+                            <div class="field-group">
+                                <input
+                                    id="ob-day-{{ row.key }}-to"
+                                    type="time"
+                                    name="{{ row.key }}-to"
+                                    value="{{ row.to }}"
+                                >
+                            </div>
+                        </div>
+                    {% endfor %}
+
+                    <div class="form-actions">
+                        <a
+                            class="btn-glass"
+                            href="/business/{{ business.id }}/onboarding?step=restaurant-info"
+                        >
+                            &larr; Back
+                        </a>
+
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Save &amp; continue</span><b>&rarr;</b>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 3 — PICKUP &amp; DELIVERY
+           ============================================================ #}
+
+        {% if state.current_step == "service-modes" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot peach"></span>
+                            Step 3
+                        </span>
+                        <h2>Pickup &amp; delivery</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Enable at least one way for customers to receive
+                    their order.
+                </p>
+
+                <form
+                    method="POST"
+                    action="/business/{{ business.id }}/onboarding/save/service-modes"
+                    class="premium-form"
+                >
+                    <div class="form-grid-2">
+                        <div class="field-group">
+                            <label class="form-label" for="ob-pickup">
+                                <input
+                                    id="ob-pickup"
+                                    type="checkbox"
+                                    name="pickup"
+                                    value="1"
+                                    {% if business.fulfillment_pickup_enabled or form_data.get('pickup') %}checked{% endif %}
+                                >
+                                Pickup
+                            </label>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="form-label" for="ob-delivery">
+                                <input
+                                    id="ob-delivery"
+                                    type="checkbox"
+                                    name="delivery"
+                                    value="1"
+                                    {% if business.fulfillment_delivery_enabled or form_data.get('delivery') %}checked{% endif %}
+                                >
+                                Delivery
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <textarea
+                            id="ob-delivery-policy"
+                            name="delivery_policy"
+                            placeholder=" "
+                            rows="4"
+                            maxlength="2000"
+                        >{{ form_data.get('delivery_policy', business.delivery_policy or '') }}</textarea>
+                        <label for="ob-delivery-policy">
+                            Delivery policy (delivery areas, fees, notes)
+                        </label>
+                    </div>
+
+                    <div class="field-group field-floating">
+                        <input
+                            id="ob-prep"
+                            type="number"
+                            name="estimated_preparation_minutes"
+                            placeholder=" "
+                            min="1"
+                            max="600"
+                            value="{{ form_data.get('estimated_preparation_minutes', business.estimated_preparation_minutes or '') }}"
+                        >
+                        <label for="ob-prep">
+                            Estimated preparation time (minutes)
+                        </label>
+                    </div>
+
+                    <div class="form-actions">
+                        <a
+                            class="btn-glass"
+                            href="/business/{{ business.id }}/onboarding?step=opening-hours"
+                        >
+                            &larr; Back
+                        </a>
+
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Save &amp; continue</span><b>&rarr;</b>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 4 — PAYMENTS
+           ============================================================ #}
+
+        {% if state.current_step == "payment" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot sky"></span>
+                            Step 4
+                        </span>
+                        <h2>Payments</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Choose how customers pay for their order.
+                </p>
+
+                {% if not payment_configured %}
+                    <p class="text-muted">
+                        Online payment is not connected on this
+                        deployment, so only payment at fulfillment is
+                        available right now.
+                    </p>
+                {% endif %}
+
+                <form
+                    method="POST"
+                    action="/business/{{ business.id }}/onboarding/save/payment"
+                    class="premium-form"
+                >
+                    <div class="field-group">
+                        <label class="form-label" for="ob-payment-manual">
+                            <input
+                                id="ob-payment-manual"
+                                type="radio"
+                                name="payment_mode"
+                                value="MANUAL"
+                                {% if onboarding.payment_mode != 'PAYDUNYA' %}checked{% endif %}
+                            >
+                            Customers pay at pickup or delivery
+                        </label>
+                    </div>
+
+                    <div class="field-group">
+                        <label class="form-label" for="ob-payment-paydunya">
+                            <input
+                                id="ob-payment-paydunya"
+                                type="radio"
+                                name="payment_mode"
+                                value="PAYDUNYA"
+                                {% if onboarding.payment_mode == 'PAYDUNYA' %}checked{% endif %}
+                                {% if not payment_configured %}disabled{% endif %}
+                            >
+                            Online payment
+                            {%- if payment_configured %}
+                                (PayDunya{{ ", " ~ payment_provider_mode if payment_provider_mode else "" }})
+                            {%- else %}
+                                — not available on this deployment
+                            {%- endif %}
+                        </label>
+                    </div>
+
+                    <div class="form-actions">
+                        <a
+                            class="btn-glass"
+                            href="/business/{{ business.id }}/onboarding?step=service-modes"
+                        >
+                            &larr; Back
+                        </a>
+
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Save &amp; continue</span><b>&rarr;</b>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 5 — MENU
+           ============================================================ #}
+
+        {% if state.current_step == "menu" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            Step 5
+                        </span>
+                        <h2>Menu</h2>
+                    </div>
+
+                    <span class="count-pill">
+                        {{ menu_items|length }} item(s)
+                    </span>
+                </div>
+
+                <p class="muted">
+                    Your assistant can only take real orders once this
+                    restaurant has at least one menu item.
+                </p>
+
+                {% if menu_items %}
+
+                    <div class="panel-card">
+                        {% for item in menu_items %}
+                            <div class="product-row">
+                                <div>
+                                    <div class="product-name">
+                                        {{ item.name }}
+                                    </div>
+
+                                    <div class="item-meta">
+                                        {{ item.category or "Uncategorised" }}
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                {% else %}
+
+                    <div class="empty-state">
+                        <div class="empty-icon">&#9789;</div>
+                        <div class="empty-title">No menu items yet</div>
+                        <p class="empty-text">
+                            Add your first item to let customers order.
+                        </p>
+                    </div>
+
+                {% endif %}
+
+                <div class="form-actions">
+                    <a
+                        class="btn-glass"
+                        href="/business/{{ business.id }}/onboarding?step=payment"
+                    >
+                        &larr; Back
+                    </a>
+
+                    <a
+                        class="btn-dark magnetic-target"
+                        href="/business/{{ business.id }}/menu/create"
+                    >
+                        <span>{% if menu_items %}Add another item{% else %}Add your first item{% endif %}</span><b>&rarr;</b>
+                    </a>
+                </div>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 6 — WHATSAPP
+           ============================================================ #}
+
+        {% if state.current_step == "whatsapp" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            Step 6
+                        </span>
+                        <h2>WhatsApp</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Paste the WhatsApp phone number ID from Meta for
+                    this restaurant. Inbound messages from that number
+                    reach this restaurant's assistant and no other.
+                </p>
+
+                <form
+                    method="POST"
+                    action="/business/{{ business.id }}/onboarding/save/whatsapp"
+                    class="premium-form"
+                >
+                    <div class="field-group field-floating">
+                        <input
+                            id="ob-wa-id"
+                            type="text"
+                            name="phone_number_id"
+                            placeholder=" "
+                            value="{{ form_data.get('phone_number_id', business.whatsapp_phone_number_id or '') }}"
+                        >
+                        <label for="ob-wa-id">
+                            WhatsApp phone number ID
+                        </label>
+                    </div>
+
+                    {% if business.whatsapp_number_confirmed %}
+                        <p class="text-muted">
+                            This number was confirmed by an operator.
+                        </p>
+                    {% elif business.whatsapp_phone_number_id %}
+                        <p class="text-muted">
+                            Linked. An operator still needs to confirm
+                            this number really belongs to this
+                            restaurant.
+                        </p>
+                    {% endif %}
+
+                    <div class="form-actions">
+                        <a
+                            class="btn-glass"
+                            href="/business/{{ business.id }}/onboarding?step=menu"
+                        >
+                            &larr; Back
+                        </a>
+
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Save &amp; continue</span><b>&rarr;</b>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 7 — TEST AI
+           ============================================================ #}
+
+        {% if state.current_step == "test-ai" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot sky"></span>
+                            Step 7
+                        </span>
+                        <h2>Test AI</h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    This sends one real test message to your own
+                    assistant with this restaurant's configuration
+                    loaded. A pass is recorded by the server, not by
+                    the browser.
+                </p>
+
+                {% if test_result %}
+
+                    {% if test_result.get("ok") %}
+
+                        <div class="panel-card">
+                            <span class="status-badge">Passed</span>
+
+                            <p class="item-meta">
+                                Restaurant context loaded as
+                                &ldquo;{{ test_result.get('context_business') }}&rdquo;
+                                with
+                                {{ test_result.get('menu_items_in_context') }}
+                                menu item(s) in context.
+                            </p>
+
+                            <p>{{ test_result.get('reply') }}</p>
+                        </div>
+
+                    {% else %}
+
+                        <div class="panel-card">
+                            <span class="status-badge status-pending">
+                                Failed
+                            </span>
+
+                            <p>{{ test_result.get('error') }}</p>
+                        </div>
+
+                    {% endif %}
+
+                {% endif %}
+
+                <div class="form-actions">
+                    <a
+                        class="btn-glass"
+                        href="/business/{{ business.id }}/onboarding?step=whatsapp"
+                    >
+                        &larr; Back
+                    </a>
+
+                    <form
+                        method="POST"
+                        action="/business/{{ business.id }}/onboarding/test-ai"
+                    >
+                        <button
+                            type="submit"
+                            class="btn-dark magnetic-target"
+                        >
+                            <span>Run the test</span><b>&rarr;</b>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+        {% endif %}
+
+        {# ============================================================
+           STEP 8 — GO LIVE
+           ============================================================ #}
+
+        {% if state.current_step == "go-live" %}
+
+            <div class="form-panel glass shadow-soft">
+                <div class="form-panel-head">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            Step 8
+                        </span>
+                        <h2>Go live</h2>
+                    </div>
+                </div>
+
+                {% if state.went_live %}
+
+                    <p><strong>Your restaurant is live.</strong></p>
+
+                {% else %}
+
+                    <p class="muted">
+                        Every item below is checked against the
+                        database when you press the button, not just
+                        when this page loads.
+                    </p>
+
+                    <div class="panel-card">
+                        {% for item in state.checklist %}
+                            <div class="card-topline">
+                                {% if item.ready %}
+                                    <span class="status-badge">
+                                        Ready
+                                    </span>
+                                {% else %}
+                                    <span class="status-badge status-pending">
+                                        Not ready
+                                    </span>
+                                {% endif %}
+
+                                <strong>{{ item.label }}</strong>
+
+                                <span class="item-meta">
+                                    {{ item.detail }}
+                                </span>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                {% endif %}
+
+                <div class="form-actions">
+                    <a
+                        class="btn-glass"
+                        href="/business/{{ business.id }}/onboarding?step=test-ai"
+                    >
+                        &larr; Back
+                    </a>
+
+                    {% if not state.went_live and state.ready_to_go_live %}
+
+                        <form
+                            method="POST"
+                            action="/business/{{ business.id }}/onboarding/go-live"
+                        >
+                            <button
+                                type="submit"
+                                class="btn-success magnetic-target"
+                            >
+                                <span>Go live</span><b>&rarr;</b>
+                            </button>
+                        </form>
+
+                    {% elif not state.went_live %}
+
+                        <button
+                            type="button"
+                            class="btn-light"
+                            disabled
+                        >
+                            Not ready yet
+                        </button>
+
+                    {% endif %}
+
+                    <a
+                        class="btn-glass"
+                        href="/business/{{ business.id }}"
+                    >
+                        Go to dashboard
+                    </a>
+                </div>
+            </div>
+
+        {% endif %}
+
+    </div>
+</section>
+{% endblock %}
