@@ -1,0 +1,407 @@
+{% extends "base.html" %}
+
+{% block title %}Review Import • {{ business.name }}{% endblock %}
+
+{#
+    The review screen.
+
+    Every row is a proposal. Nothing here has touched the live menu,
+    and nothing will until the owner approves rows and presses publish.
+    That is why each row carries its own Approve / Reject controls
+    rather than a single "import everything" button: an extracted
+    price is a reading, not a fact.
+#}
+
+{% block content %}
+<section class="creation-page">
+    <div class="creation-shell auth-wide">
+
+        <div class="creation-hero glass-deep shadow-float">
+            <span class="eyebrow-pill centered">
+                <span class="eyebrow-dot sky"></span>
+                {{ business.name }}
+            </span>
+
+            <h1>Review what was read.</h1>
+
+            <p>
+                {{ batch.source_type }}
+                &middot;
+                {{ batch.total_rows }} row(s).
+                Nothing has been added to your menu yet.
+            </p>
+        </div>
+
+        {% if error %}
+            <div class="flash-messages">
+                <div class="flash-message error" role="alert">
+                    {{ error }}
+                </div>
+            </div>
+        {% endif %}
+
+        {% if batch.error and batch.status != 'FAILED' %}
+            <div class="flash-messages">
+                <div class="flash-message" role="status">
+                    {{ batch.error }}
+                </div>
+            </div>
+        {% endif %}
+
+        {% if batch.status == 'FAILED' %}
+
+            <div class="panel-card">
+                <span class="status-badge status-cancelled">
+                    This import failed
+                </span>
+
+                <p>{{ batch.error or 'The file could not be read.' }}</p>
+
+                <div class="form-actions">
+                    <a class="btn-glass btn-small"
+                       href="/business/{{ business.id }}/menu/imports">
+                        Try another file
+                    </a>
+                </div>
+            </div>
+
+        {% elif batch.status == 'PUBLISHED' %}
+
+            <div class="panel-card">
+                <span class="status-badge">Published</span>
+
+                <p>
+                    {{ batch.published_count }} item(s) were written to
+                    your menu.
+                </p>
+
+                {% if batch.error %}
+                    <p class="text-muted">{{ batch.error }}</p>
+                {% endif %}
+
+                <div class="form-actions">
+                    <a class="btn-glass btn-small"
+                       href="/business/{{ business.id }}/menu">
+                        View your menu
+                    </a>
+                </div>
+            </div>
+
+        {% else %}
+
+            {# ============================================================
+               SUMMARY
+               ============================================================ #}
+
+            <div class="panel-card" id="summary">
+                <div class="panel-heading">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            What was found
+                        </span>
+                        <h2>Before you approve anything</h2>
+                    </div>
+                </div>
+
+                <div class="form-grid-4 item-meta">
+                    <span>New</span>
+                    <span>Changed</span>
+                    <span>Duplicates</span>
+                    <span>Needs a look</span>
+                </div>
+
+                <div class="form-grid-4">
+                    <span class="count-pill">
+                        {{ batch.added_count }}
+                    </span>
+                    <span class="count-pill">
+                        {{ batch.changed_count }}
+                    </span>
+                    <span class="count-pill">
+                        {{ batch.duplicate_count }}
+                    </span>
+                    <span class="count-pill">
+                        {{ batch.invalid_count + batch.ambiguous_count }}
+                    </span>
+                </div>
+
+                <div class="form-actions">
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/bulk">
+                        <button type="submit"
+                                name="action" value="APPROVED"
+                                class="btn-light btn-small">
+                            Approve all valid rows
+                        </button>
+                    </form>
+
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/bulk">
+                        <button type="submit"
+                                name="action" value="REJECTED"
+                                class="btn-light btn-small">
+                            Reject all valid rows
+                        </button>
+                    </form>
+
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/discard">
+                        <button type="submit"
+                                class="btn-glass btn-small">
+                            Discard this import
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            {# ============================================================
+               ROWS
+               ============================================================ #}
+
+            {% for kind, group in grouped %}
+
+                <div class="panel-card" id="group-{{ kind }}">
+
+                    <div class="panel-heading">
+                        <div>
+                            <span class="eyebrow-pill">
+                                <span class="eyebrow-dot {% if kind == 'INVALID' %}peach{% elif kind == 'AMBIGUOUS' %}sky{% else %}mint{% endif %}"></span>
+                                {{ group|length }} row(s)
+                            </span>
+                            <h2>{{ kind }}</h2>
+                        </div>
+
+                        {% if kind == 'INVALID' %}
+                            <span class="status-badge status-cancelled">
+                                Cannot be published
+                            </span>
+                        {% elif kind == 'AMBIGUOUS' %}
+                            <span class="status-badge status-pending">
+                                Check before publishing
+                            </span>
+                        {% elif kind in ('DUPLICATE', 'CHANGED') %}
+                            <span class="status-badge status-pending">
+                                Already on your menu
+                            </span>
+                        {% endif %}
+                    </div>
+
+                    {% for row in group %}
+
+                        <div class="panel-card" id="row-{{ row.id }}">
+
+                            <div class="panel-heading">
+                                <div>
+                                    <h2>
+                                        Row {{ row.row_number }}
+                                        {%- if row.resolved_name %}
+                                            &middot;
+                                            {{ row.resolved_name }}
+                                        {%- endif %}
+                                    </h2>
+
+                                    {% if row.raw_line %}
+                                        <div class="item-meta">
+                                            Read as:
+                                            {{ row.raw_line }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+
+                                <span class="status-badge {% if row.action == 'APPROVED' %}{% elif row.action == 'REJECTED' %}status-cancelled{% else %}status-pending{% endif %}">
+                                    {{ row.action }}
+                                </span>
+                            </div>
+
+                            {% if row.validation_error %}
+                                <p class="text-muted">
+                                    {{ row.validation_error }}
+                                </p>
+                            {% endif %}
+
+                            {% if row.ambiguity_note %}
+                                <p class="text-muted">
+                                    {{ row.ambiguity_note }}
+                                </p>
+                            {% endif %}
+
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/{{ row.id }}"
+                                  class="premium-form">
+
+                                <div class="form-grid-2">
+                                    <div class="field-group field-floating">
+                                        <input id="rn-{{ row.id }}"
+                                               type="text"
+                                               name="name"
+                                               placeholder=" "
+                                               maxlength="150"
+                                               value="{{ row.resolved_name or '' }}">
+                                        <label for="rn-{{ row.id }}">
+                                            Product name
+                                        </label>
+                                    </div>
+
+                                    <div class="field-group field-floating">
+                                        <input id="rp-{{ row.id }}"
+                                               type="number"
+                                               step="0.01"
+                                               min="0"
+                                               name="price"
+                                               placeholder=" "
+                                               value="{{ row.resolved_price if row.resolved_price is not none else '' }}">
+                                        <label for="rp-{{ row.id }}">
+                                            Price
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="form-grid-2">
+                                    <div class="field-group field-floating">
+                                        <input id="rc-{{ row.id }}"
+                                               type="text"
+                                               name="category"
+                                               placeholder=" "
+                                               maxlength="100"
+                                               value="{{ row.resolved_category or '' }}">
+                                        <label for="rc-{{ row.id }}">
+                                            Category
+                                        </label>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label class="form-label"
+                                               for="ra-{{ row.id }}">
+                                            Availability
+                                        </label>
+
+                                        <select id="ra-{{ row.id }}"
+                                                name="availability">
+                                            {% for value in ['AVAILABLE', 'UNAVAILABLE', 'SOLD_OUT'] %}
+                                                <option value="{{ value }}"
+                                                    {% if row.resolved_availability == value %}selected{% endif %}>
+                                                    {{ value }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="field-group field-floating">
+                                    <textarea id="rd-{{ row.id }}"
+                                              name="description"
+                                              placeholder=" "
+                                              rows="2"
+                                              maxlength="500">{{ row.resolved_description or '' }}</textarea>
+                                    <label for="rd-{{ row.id }}">
+                                        Description
+                                    </label>
+                                </div>
+
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            class="btn-light btn-small">
+                                        Save this row
+                                    </button>
+                                </div>
+                            </form>
+
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/{{ row.id }}/decision"
+                                  class="premium-form">
+
+                                {% if row.matched_menu_id %}
+                                    <div class="field-group">
+                                        <label class="form-label"
+                                               for="ri-{{ row.id }}">
+                                            What should happen
+                                        </label>
+
+                                        <select id="ri-{{ row.id }}" name="intent">
+                                            <option value="ADD"
+                                                {% if row.intent == 'ADD' %}selected{% endif %}>
+                                                Add as a new item
+                                            </option>
+                                            <option value="CHANGE"
+                                                {% if row.intent == 'CHANGE' %}selected{% endif %}>
+                                                Change the existing item
+                                            </option>
+                                        </select>
+
+                                        <p class="item-meta">
+                                            This name is already on your
+                                            menu.
+                                        </p>
+                                    </div>
+                                {% else %}
+                                    <input type="hidden"
+                                           name="intent" value="ADD">
+                                {% endif %}
+
+                                <div class="form-actions">
+                                    <button type="submit"
+                                            name="action" value="APPROVED"
+                                            class="btn-success btn-small">
+                                        Approve this row
+                                    </button>
+
+                                    <button type="submit"
+                                            name="action" value="REJECTED"
+                                            class="btn-glass btn-small">
+                                        Reject this row
+                                    </button>
+                                </div>
+                            </form>
+
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+            {% endfor %}
+
+            {# ============================================================
+               PUBLISH
+               ============================================================ #}
+
+            <div class="panel-card" id="publish">
+                <div class="panel-heading">
+                    <div>
+                        <span class="eyebrow-pill">
+                            <span class="eyebrow-dot mint"></span>
+                            Publish
+                        </span>
+                        <h2>
+                            {{ batch.approved_count }} row(s) approved
+                        </h2>
+                    </div>
+                </div>
+
+                <p class="muted">
+                    Only the rows you approved are written, and they go
+                    through the same checks as anything you type by
+                    hand. Nothing else on this page touches your menu.
+                </p>
+
+                <div class="form-actions">
+                    <form method="POST"
+                          action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/publish">
+                        <button type="submit" class="btn-dark">
+                            <span>Publish approved rows</span><b>&rarr;</b>
+                        </button>
+                    </form>
+
+                    <a class="btn-glass btn-small"
+                       href="/business/{{ business.id }}/menu/imports">
+                        Back to history
+                    </a>
+                </div>
+            </div>
+
+        {% endif %}
+
+    </div>
+</section>
+{% endblock %}

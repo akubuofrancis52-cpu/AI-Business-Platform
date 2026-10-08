@@ -67,6 +67,7 @@ import services.whatsapp_lease
 from services.inventory import reserve_inventory_for_order, consume_inventory_for_order, release_inventory_for_order
 from services.onboarding import service as onboarding_service
 from services.menu import service as menu_service
+from services.menu_import import service as import_service
 
 # ============================================================
 # PHASE 1 — RESTAURANT OPERATIONS CORE
@@ -4817,6 +4818,529 @@ def _legacy_menu_archive(menu_id):
     return redirect(
         f"/business/{business.id}/menu#items"
     )
+
+# ============================================================
+# MENU IMPORT (PHASE 1.3)
+# ============================================================
+#
+# upload -> extract -> normalise -> validate -> preview ->
+# owner approval -> publish
+#
+# Extraction writes only to menu_imports / menu_import_rows. Nothing
+# in this block can reach the `menu` table except publish_import, which
+# writes only rows the owner approved and only through the Phase 1.2
+# menu service. That is the whole reason AI extraction is not allowed
+# to publish: an AI reading a photographed menu produces guesses, and
+# the approval step is where a guess becomes a fact.
+#
+# Files are stored under the tenant's own private directory outside the
+# web root, named by a generated token. The uploaded filename is only
+# ever displayed, never used to build a path.
+
+
+def _import_business_or_none(business_id):
+    """
+    Owner session only. Every route below refuses on None, so
+    authorisation cannot be forgotten at a call site.
+    """
+
+    if "user_id" not in session:
+        return None
+
+    return Business.query.filter_by(
+        id=business_id,
+        owner_id=session["user_id"],
+    ).first()
+
+
+def _import_owner_required():
+    if "user_id" not in session:
+        return None, redirect("/login")
+
+    business = _import_business_or_none(
+        request.view_args["business_id"]
+    )
+
+    if business is None:
+        return None, ("Import not found", 404)
+
+    return business, None
+
+
+def _import_batch_or_none(business, import_id):
+    """
+    A batch, scoped to the tenant. Another restaurant's batch id
+    resolves to None, so its uploaded file and its rows are unreachable.
+    """
+
+    return import_service.MenuImport.query.filter_by(
+        id=import_id,
+        business_id=business.id,
+    ).first()
+
+
+def _import_redirect(business, import_id, anchor="rows"):
+    return redirect(
+        f"/business/{business.id}/menu/imports/{import_id}"
+        f"#{anchor}"
+    )
+
+
+# ------------------------------------------------------------
+# HISTORY
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/imports",
+    methods=["GET"],
+)
+def menu_import_list(business_id):
+
+    if "user_id" not in session:
+        return redirect("/login")
+
+    business = _import_business_or_none(business_id)
+
+    if business is None:
+        return "Import not found", 404
+
+    return render_template(
+        "menu_import_list.html",
+        business=business,
+        imports=import_service.list_imports(business.id),
+    )
+
+
+# ------------------------------------------------------------
+# UPLOAD
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/upload",
+    methods=["POST"],
+)
+def menu_import_upload(business_id):
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    upload = request.files.get("file")
+
+    if upload is None or not upload.filename:
+        return (
+            render_template(
+                "menu_import_list.html",
+                business=business,
+                imports=import_service.list_imports(business.id),
+                error="Choose a file to upload.",
+            ),
+            400,
+        )
+
+    payload = upload.read()
+
+    try:
+
+        batch = import_service.create_import(
+            business,
+            payload,
+            upload.filename,
+        )
+
+    except import_service.ImportError as exc:
+
+        return (
+            render_template(
+                "menu_import_list.html",
+                business=business,
+                imports=import_service.list_imports(business.id),
+                error=exc.message,
+            ),
+            400,
+        )
+
+    # Extraction can fail on content the type check cannot judge (a
+    # corrupt archive, a PDF with no text layer). It records its own
+    # failure on the batch rather than raising, so the owner lands on
+    # the batch and can see why.
+    batch = import_service.run_extraction(batch)
+
+    return _import_redirect(business, batch.id)
+
+
+# ------------------------------------------------------------
+# PREVIEW AND REVIEW
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>",
+    methods=["GET"],
+)
+def menu_import_review(business_id, import_id):
+
+    if "user_id" not in session:
+        return redirect("/login")
+
+    business = _import_business_or_none(business_id)
+
+    if business is None:
+        return "Import not found", 404
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    return render_template(
+        "menu_import_review.html",
+        business=business,
+        batch=batch,
+        rows=batch.rows,
+        grouped=_group_import_rows(batch.rows),
+        categories=menu_service.list_categories(business.id),
+    )
+
+
+def _group_import_rows(rows):
+    """
+    Group by classification for the review screen.
+
+    The order is the owner's priority order: what needs attention
+    first. ADDED is last because it needs the least.
+    """
+
+    preferred = (
+        import_service.ROW_INVALID,
+        import_service.ROW_AMBIGUOUS,
+        import_service.ROW_CHANGED,
+        import_service.ROW_DUPLICATE,
+        import_service.ROW_ADDED,
+    )
+
+    grouped = {key: [] for key in preferred}
+
+    for row in rows:
+        grouped.setdefault(
+            row.classification, []
+        ).append(row)
+
+    return [
+        (key, grouped[key])
+        for key in preferred
+        if grouped.get(key)
+    ]
+
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>"
+    "/rows/<int:row_id>",
+    methods=["POST"],
+)
+def menu_import_row_update(
+    business_id, import_id, row_id
+):
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    row = import_service.get_row(
+        business.id, import_id, row_id
+    )
+
+    if row is None:
+        return "Import not found", 404
+
+    if batch.status != import_service.IMPORT_REVIEW:
+        return (
+            _import_review_error(
+                business, batch,
+                "This import can no longer be edited.",
+            ),
+            400,
+        )
+
+    try:
+
+        import_service.update_row(business, batch, row, request.form)
+        db.session.commit()
+
+    except import_service.ImportError as exc:
+
+        db.session.rollback()
+
+        return (
+            _import_review_error(business, batch, exc.message),
+            400,
+        )
+
+    except menu_service.MenuError as exc:
+
+        db.session.rollback()
+
+        return (
+            _import_review_error(
+                business, batch, " ".join(exc.messages)
+            ),
+            400,
+        )
+
+    import_service._recount(batch)
+    db.session.commit()
+
+    return _import_redirect(
+        business, batch.id, f"row-{row.id}"
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>"
+    "/rows/<int:row_id>/decision",
+    methods=["POST"],
+)
+def menu_import_row_decision(
+    business_id, import_id, row_id
+):
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    row = import_service.get_row(
+        business.id, import_id, row_id
+    )
+
+    if row is None:
+        return "Import not found", 404
+
+    if batch.status != import_service.IMPORT_REVIEW:
+        return (
+            _import_review_error(
+                business, batch,
+                "This import can no longer be edited.",
+            ),
+            400,
+        )
+
+    action = (request.form.get("action") or "").strip().upper()
+
+    # The submitted intent is what the owner's add/change choice was.
+    # Reading it here rather than from the stored row is what makes
+    # "approve this row as a new item" work at all.
+    intent = (
+        request.form.get("intent") or ""
+    ).strip().upper() or None
+
+    try:
+
+        import_service.set_row_action(
+            business, batch, row, action, intent=intent
+        )
+
+        db.session.commit()
+
+    except import_service.ImportError as exc:
+
+        db.session.rollback()
+
+        return (
+            _import_review_error(business, batch, exc.message),
+            400,
+        )
+
+    import_service._recount(batch)
+    db.session.commit()
+
+    return _import_redirect(
+        business, batch.id, f"row-{row.id}"
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>"
+    "/rows/bulk",
+    methods=["POST"],
+)
+def menu_import_rows_bulk(business_id, import_id):
+
+    """
+    Approve or reject every currently-valid row at once.
+
+    Rows that are INVALID are left alone: bulk approval is for the
+    rows that are simply fine, and quietly approving a row with no
+    price would be exactly the silent guess this feature forbids.
+    """
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    if batch.status != import_service.IMPORT_REVIEW:
+        return (
+            _import_review_error(
+                business, batch,
+                "This import can no longer be edited.",
+            ),
+            400,
+        )
+
+    action = (request.form.get("action") or "").strip().upper()
+
+    if action not in (
+        import_service.ROW_APPROVED,
+        import_service.ROW_REJECTED,
+    ):
+        return (
+            _import_review_error(
+                business, batch,
+                "That is not a valid decision.",
+            ),
+            400,
+        )
+
+    # The add-vs-change policy lives in the service, not here, so it can
+    # be tested without a request.
+    touched, refused = import_service.bulk_decide_rows(
+        business, batch, action
+    )
+
+    import_service._recount(batch)
+    db.session.commit()
+
+    if refused and not touched:
+        return (
+            _import_review_error(
+                business, batch,
+                f"None of the {refused} row(s) could be updated.",
+            ),
+            400,
+        )
+
+    return _import_redirect(business, batch.id)
+
+
+def _import_review_error(business, batch, message):
+    """
+    Re-render the review screen with a message rather than bouncing the
+    owner to a bare error page and losing their place.
+    """
+
+    return render_template(
+        "menu_import_review.html",
+        business=business,
+        batch=batch,
+        rows=batch.rows,
+        grouped=_group_import_rows(batch.rows),
+        categories=menu_service.list_categories(business.id),
+        error=message,
+    )
+
+
+# ------------------------------------------------------------
+# PUBLISH
+# ------------------------------------------------------------
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>"
+    "/publish",
+    methods=["POST"],
+)
+def menu_import_publish(business_id, import_id):
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    try:
+
+        result = import_service.publish_import(business, batch)
+
+    except import_service.ImportError as exc:
+
+        db.session.rollback()
+
+        return (
+            _import_review_error(business, batch, exc.message),
+            400,
+        )
+
+    return redirect(
+        f"/business/{business.id}/menu/imports/{batch.id}"
+        f"?published={result['written'].__len__()}"
+    )
+
+
+@app.route(
+    "/business/<int:business_id>/menu/imports/<int:import_id>"
+    "/discard",
+    methods=["POST"],
+)
+def menu_import_discard(business_id, import_id):
+
+    """
+    Abandon a batch and delete its uploaded file.
+
+    Rows go with the batch; nothing was written to the canonical menu,
+    so discarding cannot lose a menu item.
+    """
+
+    business, failure = _import_owner_required()
+
+    if failure is not None:
+        return failure
+
+    batch = _import_batch_or_none(business, import_id)
+
+    if batch is None:
+        return "Import not found", 404
+
+    if batch.status == import_service.IMPORT_PUBLISHED:
+        return (
+            _import_review_error(
+                business, batch,
+                "This import has already been published, so it "
+                "cannot be discarded.",
+            ),
+            400,
+        )
+
+    import_service.delete_stored_file(
+        business.id, batch.stored_filename
+    )
+
+    db.session.delete(batch)
+    db.session.commit()
+
+    return redirect(
+        f"/business/{business.id}/menu/imports"
+    )
+
 
 # ============================================================
 # CUSTOMERS CRM

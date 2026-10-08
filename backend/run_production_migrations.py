@@ -56,6 +56,10 @@ SHARED_MIGRATIONS = [
     # Phase 1.2 menu management: categories, variants, extras, item
     # availability/archive/order columns. Supports both backends.
     "upgrade_menu_schema.py",
+    # Phase 1.3 menu import: staged import batches and their proposed
+    # rows. Adds no column to `menu`; imports stage first and publish
+    # through the Phase 1.2 menu service only after owner approval.
+    "upgrade_menu_import_schema.py",
 ]
 
 POSTGRESQL_MIGRATIONS = [

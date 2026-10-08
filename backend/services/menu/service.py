@@ -203,6 +203,27 @@ def get_category(business_id, category_id, include_archived=True):
     ).first()
 
 
+def find_category_by_name(business, name):
+    """
+    This tenant's category with that name, or None.
+
+    Used by menu import to attach an item to a category the owner
+    already has rather than creating a near-duplicate one. Includes
+    archived categories: publishing into a category the owner retired
+    should revive it, not silently create "mains" beside "Mains".
+    """
+
+    label = (name or "").strip()
+
+    if not label:
+        return None
+
+    return MenuCategory.query.filter(
+        MenuCategory.business_id == business.id,
+        _ci_name(MenuCategory) == label.lower(),
+    ).first()
+
+
 def list_categories(business_id, include_archived=False):
     query = MenuCategory.query.filter_by(
         business_id=business_id,
@@ -494,9 +515,19 @@ def resolve_category(business_id, form, current_id=None):
     another restaurant is treated as no category at all rather than
     being accepted, so a forged id cannot attach this tenant's item to
     somebody else's category.
+
+    The id may arrive as a form string or as an integer. The Phase 1.2
+    routes only ever pass strings from `request.form`, which hid the
+    assumption; menu import passes a resolved integer and would have
+    failed on `.strip()`.
     """
 
-    raw_id = (form.get("category_id") or "").strip()
+    raw_id = form.get("category_id")
+
+    if raw_id is not None and not isinstance(raw_id, str):
+        raw_id = str(raw_id)
+
+    raw_id = (raw_id or "").strip()
 
     if raw_id:
         try:
@@ -516,28 +547,42 @@ def resolve_category(business_id, form, current_id=None):
 
         return category_id
 
-    # Free-text category, the shape the existing create form used.
-    # It is preserved as a label only when the tenant has no category
-    # with that name, and never silently creates one: inventing a
-    # category because somebody typed a word would make the category
-    # list meaningless.
+    # Free-text category, the shape the existing create form used. A
+    # name that matches no category record creates one, because the
+    # owner typed it deliberately and dropping it would silently lose
+    # the grouping - and would then report a "changed category"
+    # duplicate against every item whose category had been discarded
+    # the same way.
     label = (form.get("category") or "").strip()
 
     if not label:
         return None
-
-    if len(label) > MAX_CATEGORY_NAME:
-        raise MenuError(
-            f"Category is too long "
-            f"(max {MAX_CATEGORY_NAME} characters)."
-        )
 
     existing = MenuCategory.query.filter(
         MenuCategory.business_id == business_id,
         _ci_name(MenuCategory) == label.lower(),
     ).first()
 
-    return existing.id if existing else None
+    if existing is not None:
+        return existing.id
+
+    # Validated the same way a category the owner created through the
+    # category form is, so both paths cannot diverge.
+    name = validate_category_name(label)
+
+    created = MenuCategory(
+        business_id=business_id,
+        name=name,
+        sort_order=_next_category_order_for(business_id),
+    )
+
+    db.session.add(created)
+
+    # The id is needed by the caller to attach the item, and SQLAlchemy
+    # does not populate it until the row is flushed.
+    db.session.flush()
+
+    return created.id
 
 
 def _ci_name(model):
@@ -656,12 +701,23 @@ def rename_category(business, category_id, form):
 
 
 def _next_category_order(business):
+    return _next_category_order_for(business.id)
+
+
+def _next_category_order_for(business_id):
+    """
+    Append to the end of the owner's category list.
+
+    A new category must not land at zero and silently push the owner's
+    first category down the menu.
+    """
+
     highest = (
         db.session.query(
             db.func.max(MenuCategory.sort_order)
         )
         .filter(
-            MenuCategory.business_id == business.id
+            MenuCategory.business_id == business_id
         )
         .scalar()
     )

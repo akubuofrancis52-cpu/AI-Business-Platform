@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}Import Menu • {{ business.name }}{% endblock %}
+
+{#
+    Import history and the upload form.
+
+    The uploaded file is written to this tenant's private directory
+    outside the web root and is named by a generated token; the name
+    the owner uploaded is shown here for their benefit and is never
+    used to build a path.
+#}
+
+{% block content %}
+<section class="creation-page">
+    <div class="creation-shell auth-wide">
+
+        <div class="creation-hero glass-deep shadow-float">
+            <span class="eyebrow-pill centered">
+                <span class="eyebrow-dot sky"></span>
+                {{ business.name }}
+            </span>
+
+            <h1>Import your menu.</h1>
+
+            <p>
+                Upload the menu you already have instead of typing
+                every item. Nothing reaches your live menu until you
+                have reviewed it and pressed publish.
+            </p>
+        </div>
+
+        {% if error %}
+            <div class="flash-messages">
+                <div class="flash-message error" role="alert">
+                    {{ error }}
+                </div>
+            </div>
+        {% endif %}
+
+        {# ============================================================
+           UPLOAD
+           ============================================================ #}
+
+        <div class="form-panel glass shadow-soft">
+            <div class="form-panel-head">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot mint"></span>
+                        Step 1
+                    </span>
+                    <h2>Choose a file</h2>
+                </div>
+            </div>
+
+            <p class="muted">
+                CSV, Excel (.xlsx), a PDF menu, or a photo of your
+                menu. Up to 8 MB. For a spreadsheet, include a header
+                row naming the columns — for example
+                <strong>name, category, price, description</strong>.
+            </p>
+
+            <form method="POST"
+                  enctype="multipart/form-data"
+                  action="/business/{{ business.id }}/menu/imports/upload"
+                  class="premium-form">
+
+                <div class="field-group">
+                    <label class="form-label" for="import-file">
+                        Menu file
+                    </label>
+
+                    <input id="import-file"
+                           type="file"
+                           name="file"
+                           accept=".csv,.xlsx,.pdf,image/png,image/jpeg,image/webp"
+                           required>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn-dark">
+                        <span>Upload and read</span><b>&rarr;</b>
+                    </button>
+
+                    <a href="/business/{{ business.id }}/menu"
+                       class="btn-glass">
+                        Cancel
+                    </a>
+                </div>
+            </form>
+        </div>
+
+        {# ============================================================
+           HISTORY
+           ============================================================ #}
+
+        <div class="panel-card" id="history">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot peach"></span>
+                        History
+                    </span>
+                    <h2>Previous imports</h2>
+                </div>
+
+                <span class="count-pill">
+                    {{ imports|length }}
+                </span>
+            </div>
+
+            {% if imports %}
+
+                {% for batch in imports %}
+
+                    <div class="product-row">
+                        <div>
+                            <div class="product-name">
+                                {{ batch.original_filename or 'Uploaded file' }}
+                            </div>
+
+                            <div class="item-meta">
+                                {{ batch.source_type }}
+                                &middot;
+                                {{ batch.total_rows }} row(s)
+                                {%- if batch.published_count %}
+                                    &middot; {{ batch.published_count }} published
+                                {%- endif %}
+                                &middot;
+                                {{ batch.created_at.strftime('%Y-%m-%d %H:%M') }}
+                            </div>
+                        </div>
+
+                        {% if batch.status == 'REVIEW' %}
+                            <span class="status-badge status-pending">
+                                Waiting for you
+                            </span>
+                        {% elif batch.status == 'PUBLISHED' %}
+                            <span class="status-badge">
+                                Published
+                            </span>
+                        {% elif batch.status == 'FAILED' %}
+                            <span class="status-badge status-cancelled">
+                                Failed
+                            </span>
+                        {% else %}
+                            <span class="status-badge status-pending">
+                                {{ batch.status }}
+                            </span>
+                        {% endif %}
+
+                        <a class="btn-glass btn-small"
+                           href="/business/{{ business.id }}/menu/imports/{{ batch.id }}">
+                            Open
+                        </a>
+                    </div>
+
+                    {% if batch.status == 'FAILED' and batch.error %}
+                        <p class="text-muted">{{ batch.error }}</p>
+                    {% endif %}
+
+                {% endfor %}
+
+            {% else %}
+
+                <div class="empty-state">
+                    <div class="empty-title">No imports yet</div>
+
+                    <p class="empty-text">
+                        Once you upload a menu it will appear here with
+                        its result.
+                    </p>
+                </div>
+
+            {% endif %}
+        </div>
+
+    </div>
+</section>
+{% endblock %}

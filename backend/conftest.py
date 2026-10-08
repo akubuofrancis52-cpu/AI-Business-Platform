@@ -91,6 +91,9 @@ def isolated_database():
     import models.menu_category
     import models.menu_item_variant
     import models.menu_item_modifier
+    # Phase 1.3 menu import.
+    import models.menu_import
+    import models.menu_import_row
 
     with app.app_context():
         db.create_all()
