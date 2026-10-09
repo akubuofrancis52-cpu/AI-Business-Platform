@@ -518,6 +518,24 @@ def clean_test_rows():
                     Payment.order_id.in_(order_ids)
                 ).delete(synchronize_session=False)
 
+                # The reservations have to go before the orders they
+                # point at. This used to delete the orders first and
+                # the reservations afterwards, which PostgreSQL rejects
+                # outright:
+                #
+                #   psycopg.errors.ForeignKeyViolation: update or delete
+                #   on table "order" violates foreign key constraint
+                #   "inventory_reservations_order_id_fkey"
+                #
+                # SQLite does not enforce foreign keys unless it is
+                # asked to (`PRAGMA foreign_keys=ON`), so the same
+                # teardown passed there and the whole run was green on
+                # the default backend while the same fixture would
+                # abort against the real one.
+                InventoryReservation.query.filter(
+                    InventoryReservation.order_id.in_(order_ids)
+                ).delete(synchronize_session=False)
+
             Order.query.filter_by(
                 business_id=business.id,
             ).delete(synchronize_session=False)
@@ -525,10 +543,6 @@ def clean_test_rows():
             PendingOrder.query.filter_by(
                 business_id=business.id,
             ).delete(synchronize_session=False)
-
-            InventoryReservation.query.delete(
-                synchronize_session=False
-            )
 
             CustomerInteraction.query.filter_by(
                 business_id=business.id,

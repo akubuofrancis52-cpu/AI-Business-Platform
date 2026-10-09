@@ -262,9 +262,17 @@ def webhook_env(foundation_app, monkeypatch):
                 name="Multimodal Foundation Restaurant",
                 business_type="Restaurant",
                 owner_id=user.id,
+                whatsapp_phone_number_id=FOUNDATION_PHONE_NUMBER_ID,
             )
             db.session.add(business)
             db.session.flush()
+
+        else:
+            # A row from an earlier run must carry the mapping too, so
+            # that the inbound payloads below resolve to this tenant.
+            business.whatsapp_phone_number_id = (
+                FOUNDATION_PHONE_NUMBER_ID
+            )
 
         business_id = business.id
         user_id = user.id
@@ -298,6 +306,33 @@ def webhook_env(foundation_app, monkeypatch):
     }
 
 
+#: The WhatsApp number this module's tenant answers on. The inbound
+#: payloads name it and the tenant is mapped to it, so the two always
+#: agree.
+#:
+#: The payload said `"1"` while the tenant carried no mapping at all,
+#: so whether an inbound event resolved to this restaurant depended on
+#: what an earlier module had left in the table:
+#:
+#:   [WA ROUTING] Unroutable WhatsApp message wamid=... : no business
+#:   is mapped to this WhatsApp number.
+#:
+#: On a run where nothing else had claimed that number, the webhook
+#: recorded the message as unroutable and never dispatched it, and the
+#: assertions below failed for a reason that had nothing to do with the
+#: behaviour they are about.
+#: Distinct from the other modules that map a tenant, because
+#: `business.whatsapp_phone_number_id` is UNIQUE: two tenants claiming
+#: the same number made every later `webhook_env` setup fail with
+#:
+#:   psycopg.errors.UniqueViolation: duplicate key value violates
+#:   unique constraint "business_whatsapp_phone_number_id_key"
+#:
+#: Which is the same lesson as the mapping itself: a tenant has to
+#: answer on a number no other tenant in the session claims.
+FOUNDATION_PHONE_NUMBER_ID = "foundation-1001"
+
+
 def _image_payload(message_id, phone="+22999000002", media_id=None):
     """
     A WhatsApp image message. With `media_id=None` the image carries no
@@ -315,7 +350,7 @@ def _image_payload(message_id, phone="+22999000002", media_id=None):
                 "value": {
                     "messaging_product": "whatsapp",
                     "metadata": {
-                        "phone_number_id": "1",
+                        "phone_number_id": FOUNDATION_PHONE_NUMBER_ID,
                     },
                     "contacts": [{
                         "profile": {

@@ -52,6 +52,125 @@ from database.db import db
 
 REAL_PHONE_NUMBER_ID = "1031303756736279"
 
+#: Tables that reference `business` directly or through a customer or
+#: an order. Only these are cleared and restored, because they are the
+#: only ones whose rows can stop a `business` row from being deleted.
+#: Tables such as `menu` also carry a `business_id`, but nothing here
+#: creates menu rows and clearing them would be gratuitous.
+_CLEARED_ROOT_TABLES = ("business", "customer", "order")
+
+
+def _model(name):
+    """The mapped class for a table name, imported on demand."""
+
+    import importlib
+
+    return getattr(
+        importlib.import_module(f"models.{name}"),
+        "".join(part.capitalize() for part in name.split("_")),
+    )
+
+
+def _tables_ordered_by_dependence():
+    """
+    Mapped classes for the cleared tables, parents before children.
+
+    Ordering is read from the schema's own foreign keys rather than
+    listed by hand, so it stays correct when a model is added. A
+    topological sort is done here because the references form a chain
+    (`business` <- `customer` <- `order` <- `order_items`), not a
+    single level, and a child several levels down still has to be
+    written and deleted before its parent.
+
+    Returns parents-first, so callers delete in reverse to get
+    children-first.
+    """
+
+    import importlib
+    import pkgutil
+
+    import models
+
+    for info in pkgutil.iter_modules(models.__path__):
+
+        if info.name == "nano customer":
+            # A stray file, not a module: importing it redefines the
+            # `customer` table and SQLAlchemy refuses the duplicate.
+            continue
+
+        importlib.import_module(f"models.{info.name}")
+
+    # The registry rather than a scan of module globals: asking a model
+    # for `hasattr(cls, "query")` evaluates Flask-SQLAlchemy's
+    # descriptor, which needs an application context that a plain
+    # helper should not require.
+    classes = {
+        mapper.local_table.name: mapper.class_
+        for mapper in db.Model.registry.mappers
+        if mapper.local_table is not None
+    }
+
+    wanted = {
+        name for name in classes
+        if name in _CLEARED_ROOT_TABLES
+    }
+
+    # Anything reachable from a root through a foreign key.
+    def _children_of(table_name):
+        found = set()
+
+        for name, model in classes.items():
+            for column in model.__table__.columns:
+                for fk in column.foreign_keys:
+                    if fk.column.table.name == table_name:
+                        found.add(name)
+
+        return found
+
+    selected = set()
+    frontier = set(wanted)
+
+    while frontier:
+        selected |= frontier
+        nxt = set()
+
+        for name in frontier:
+            nxt |= _children_of(name)
+
+        frontier = nxt - selected
+
+    selected &= set(classes)
+
+    ordered = []
+    placed = set()
+
+    while len(placed) < len(selected):
+
+        progressed = False
+
+        for name in sorted(selected - placed):
+
+            depends_on = set()
+
+            for column in classes[name].__table__.columns:
+                for fk in column.foreign_keys:
+                    parent = fk.column.table.name
+                    if parent in selected and parent != name:
+                        depends_on.add(parent)
+
+            if depends_on <= placed:
+                ordered.append(classes[name])
+                placed.add(name)
+                progressed = True
+
+        if not progressed:
+            raise RuntimeError(
+                "circular foreign keys among "
+                f"{sorted(selected - placed)}; cannot order the clear"
+            )
+
+    return ordered
+
 
 @pytest.fixture(autouse=True)
 def _restore_shared_state():
@@ -66,15 +185,14 @@ def _restore_shared_state():
     cannot change the answer of a suite it does not own.
     """
 
-    from models.business import Business
-    from models.customer import Customer
     from models.unroutable_whatsapp_message import (
         UnroutableWhatsAppMessage,
     )
     from models.whatsapp_message import WhatsAppMessage
 
-    businesses = {row.id for row in Business.query.all()}
-    customers = {row.id for row in Customer.query.all()}
+    Business = _model("business")
+    Customer = _model("customer")
+
     wamids = {
         row.message_id
         for row in WhatsAppMessage.query.all()
@@ -84,15 +202,79 @@ def _restore_shared_state():
         for row in UnroutableWhatsAppMessage.query.all()
     }
 
+    # Two tests here assert the *legacy fallback*, which is defined as
+    # "the first business by id" — so they are only meaningful when the
+    # deployment really does contain nothing but the businesses the test
+    # itself creates. They cannot be made true by narrowing the table
+    # to this module's own tenants: a leftover tenant from an earlier
+    # module still sorts first and still wins the fallback.
+    #
+    # So the deployment is cleared for the duration of the test and put
+    # back afterwards. The rows are captured as plain column values
+    # here and re-inserted with their original primary keys below,
+    # which is what makes the clear reversible: nothing another
+    # module created is lost, and the ids it was relying on are the
+    # ones it still sees.
+    #
+    # Which tables those are, and in what order they have to be written
+    # and deleted, is read out of the schema rather than written down
+    # here. A hand-maintained list was wrong twice: it left out
+    # `ingredients`, which holds a foreign key into `business`, so the
+    # clear raised
+    #
+    #   psycopg.errors.ForeignKeyViolation: update or delete on table
+    #   "business" violates foreign key constraint
+    #   "ingredients_business_id_fkey" on table "ingredients"
+    #
+    # and it was wrong again the moment Phase 1.1 or 1.2 added a table
+    # with the same kind of reference. Deriving it means a new model
+    # cannot reintroduce the bug by existing.
+    ordered = _tables_ordered_by_dependence()
+
+    snapshot = [
+        (
+            model,
+            [
+                {
+                    column.name: getattr(row, column.name)
+                    for column in model.__table__.columns
+                }
+                for row in model.query.all()
+            ],
+        )
+        for model in ordered
+    ]
+
     yield
 
-    for row in Business.query.all():
-        if row.id not in businesses:
-            db.session.delete(row)
+    # The deployment is put back exactly as it was found: whatever the
+    # test left behind goes, and the rows captured before it ran are
+    # re-inserted with their original ids.
+    #
+    # Deleting walks children before parents, because the rows hold
+    # foreign keys into `business` and `customer`:
+    #
+    #   psycopg.errors.ForeignKeyViolation: update or delete on table
+    #   "business" violates foreign key constraint
+    #   "customer_business_id_fkey" on table "customer"
+    #
+    # That error used to surface from the blanket `Business.query
+    # .delete()` in `_clear_businesses`, and because this fixture is
+    # autouse it was attributed to whichever test ran next, so a whole
+    # module was reported failing for a reason that belonged to the
+    # fixture. SQLite does not enforce foreign keys unless asked to,
+    # which is why the default backend stayed green throughout.
 
-    for row in Customer.query.all():
-        if row.id not in customers:
-            db.session.delete(row)
+    for model in reversed(ordered):
+        model.query.delete(synchronize_session=False)
+
+    db.session.flush()
+
+    for model, rows in snapshot:
+        for values in rows:
+            db.session.execute(
+                sqlalchemy.insert(model.__table__).values(**values)
+            )
 
     WhatsAppMessage.query.filter(
         WhatsAppMessage.message_id.notin_(wamids)
@@ -102,7 +284,40 @@ def _restore_shared_state():
         UnroutableWhatsAppMessage.message_id.notin_(unroutable)
     ).delete(synchronize_session=False)
 
+    _OWNED_BUSINESS_IDS.clear()
+
     db.session.commit()
+
+
+def _delete_children(
+    model,
+    business_ids,
+    customer_ids,
+):
+    """
+    Remove the rows of `model` that belong to the given businesses or
+    customers, whichever columns that model actually has.
+    """
+
+    filters = []
+
+    if business_ids and hasattr(model, "business_id"):
+        filters.append(model.business_id.in_(business_ids))
+
+    if customer_ids and hasattr(model, "customer_id"):
+        filters.append(model.customer_id.in_(customer_ids))
+
+    if not filters:
+        return
+
+    condition = filters[0]
+
+    for extra in filters[1:]:
+        condition = sqlalchemy.or_(condition, extra)
+
+    db.session.query(model).filter(
+        condition
+    ).delete(synchronize_session=False)
 
 
 def _audio_event(phone_number_id, message_id, media_id,
@@ -213,6 +428,11 @@ def app_module(monkeypatch):
     module.submitted_audio_workers = []
 
 
+#: Ids of the businesses this module created. `_clear_businesses`
+#: removes exactly these, and nothing else.
+_OWNED_BUSINESS_IDS = set()
+
+
 def _make_business(name, phone_number_id):
     from models.business import Business
     from models.user import User
@@ -242,13 +462,48 @@ def _make_business(name, phone_number_id):
     db.session.add(business)
     db.session.commit()
 
+    _OWNED_BUSINESS_IDS.add(business.id)
+
     return business
 
 
 def _clear_businesses():
-    from models.business import Business
+    """
+    Empty the deployment for the duration of the calling test.
 
-    Business.query.delete()
+    These tests need the deployment to hold no business other than the
+    ones they set up, because what is under test is which tenant an
+    inbound number resolves to. That was expressed as
+    `Business.query.delete()` — every row in the table — which was both
+    a cross-module deletion (the whole session shares one database) and
+    an outright failure on any database that enforces foreign keys,
+    because customers created by other modules still referenced those
+    businesses:
+
+      psycopg.errors.ForeignKeyViolation: update or delete on table
+      "business" violates foreign key constraint
+      "customer_business_id_fkey" on table "customer"
+
+    SQLite does not enforce foreign keys unless asked to, so the same
+    call passed on the default backend and aborted on PostgreSQL,
+    failing whichever test happened to call it.
+
+    Narrowing the clear to this module's own businesses fixes the
+    foreign keys but not the tests: two of them assert the legacy
+    fallback, which *is* "the first business by id", so a leftover
+    tenant from an earlier module still sorts first and still wins.
+
+    So the table is emptied here, children first, and the
+    `_restore_shared_state` fixture puts the previous rows back with
+    their original ids. The clear is real while the test runs and
+    leaves nothing behind afterwards.
+    """
+
+    for model in reversed(_tables_ordered_by_dependence()):
+        model.query.delete(synchronize_session=False)
+
+    _OWNED_BUSINESS_IDS.clear()
+
     db.session.commit()
 
 

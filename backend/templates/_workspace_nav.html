@@ -1,0 +1,63 @@
+{#
+    Restaurant workspace navigation.
+
+    The workspace a restaurant owner actually moves in: the screens
+    that operate this one restaurant. It is a second row inside the
+    page rather than a replacement for the marketing navbar, because
+    the navbar is shared with the public site and this is a product
+    concern.
+
+    Every destination here is a route that exists today. A link to a
+    page that has not been built is worse than no link, so the list is
+    the set of real screens and nothing aspirational.
+
+    Rendered by base.html only when the URL is inside a restaurant —
+    `request.view_args.business_id` — so the public pages keep their
+    own navigation untouched.
+#}
+
+<nav class="workspace-nav" aria-label="Restaurant workspace">
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'dashboard' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}"
+    >
+        Dashboard
+    </a>
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'orders' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}/orders"
+    >
+        Orders
+    </a>
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'menu' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}/menu"
+    >
+        Menu
+    </a>
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'import' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}/menu/imports"
+    >
+        Menu import
+    </a>
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'customers' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}/customers"
+    >
+        Customers
+    </a>
+
+    <a
+        class="workspace-nav-link {% if workspace_current == 'settings' %}is-current{% endif %}"
+        href="/business/{{ workspace_business_id }}/settings"
+    >
+        Settings
+    </a>
+
+</nav>

@@ -8,7 +8,42 @@ from models.menu_ingredient import MenuIngredient
 from models.customer import Customer
 from models.customer_preference import CustomerPreference
 from models.ingredient import Ingredient
+from models.pending_order import PendingOrder
 from services.ai.menu_intelligence import recommend_menu
+
+
+def _forget_customer(customer):
+    """
+    Remove a seeded customer and everything that points at it.
+
+    The pending-order rows have to go first. `pending_order` holds a
+    foreign key into `customer`, and both ends of this fixture deleted
+    the customer without them:
+
+        psycopg.errors.ForeignKeyViolation: update or delete on table
+        "customer" violates foreign key constraint
+        "pending_order_customer_id_fkey" on table "pending_order"
+
+    A customer that had once started an order kept that draft, so the
+    delete failed on any database that enforces foreign keys and
+    succeeded on SQLite, which does not unless asked to. The row it
+    left behind then outlived the test and was visible to every suite
+    that ran afterwards.
+
+    The deletion is scoped to this customer, so nothing another module
+    created is touched.
+    """
+
+    PendingOrder.query.filter_by(
+        customer_id=customer.id,
+    ).delete(synchronize_session=False)
+
+    CustomerPreference.query.filter_by(
+        customer_id=customer.id,
+    ).delete(synchronize_session=False)
+
+    db.session.delete(customer)
+    db.session.commit()
 
 
 BUSINESS_NAME = "Pytest Restaurant"
@@ -134,13 +169,7 @@ def test_recommendation_system():
         ).first()
 
         if customer:
-            CustomerPreference.query.filter_by(
-                customer_id=customer.id,
-                business_id=BUSINESS_ID,
-            ).delete(synchronize_session=False)
-
-            db.session.delete(customer)
-            db.session.commit()
+            _forget_customer(customer)
 
         customer = Customer(
             business_id=BUSINESS_ID,
@@ -235,10 +264,4 @@ def test_recommendation_system():
             ingredient.stock_quantity = original_stock
             db.session.commit()
 
-        CustomerPreference.query.filter_by(
-            customer_id=customer.id,
-            business_id=BUSINESS_ID,
-        ).delete(synchronize_session=False)
-
-        db.session.delete(customer)
-        db.session.commit()
+        _forget_customer(customer)

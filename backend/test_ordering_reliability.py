@@ -152,6 +152,41 @@ def _menu_id(business_id, item_name):
 
 
 def _seed_customer(business_id, phone):
+    """
+    The customer for this phone number at this restaurant.
+
+    A customer is identified by (business_id, phone) everywhere in the
+    production code: `create_order_preview` and `confirm_pending_order`
+    both look one up that way. There is no unique constraint on the
+    pair, though, and this helper used to insert unconditionally. Two
+    tests call `_preview_for` — which already seeds the customer — and
+    then seed it again, so the tenant ended up with two rows sharing a
+    phone.
+
+    With two candidates, `Customer.query.filter_by(...).first()` has no
+    ORDER BY, so which row it returns is unspecified. On SQLite the
+    first-inserted row came back and the tests passed; on PostgreSQL
+    the other row could come back instead, and the pending order that
+    had been attached to the *first* customer became invisible:
+
+        DBG preview: True Order preview created.
+        DBG confirm: False There is no order waiting for confirmation.
+
+    which failed
+    `test_inventory_is_reserved_on_confirmation` for a reason that had
+    nothing to do with inventory. Getting the existing row rather than
+    inserting a second is both what production does and what makes the
+    fixture mean what it says.
+    """
+
+    customer = Customer.query.filter_by(
+        business_id=business_id,
+        phone=phone,
+    ).first()
+
+    if customer is not None:
+        return customer
+
     customer = Customer(
         name="Ordering Customer",
         phone=phone,

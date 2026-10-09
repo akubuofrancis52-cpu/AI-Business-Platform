@@ -1,0 +1,294 @@
+/* =========================================================
+   RESTAURANT OPERATIONS DASHBOARD (PHASE 1.4)
+
+   Product UI, not marketing UI: an owner reads this on a laptop
+   behind a counter and on a tablet on the pass, so the rules here
+   are about scanning rather than decoration.
+
+     * the board is a horizontal strip of fixed-width columns, so
+       one order's column is in the same place on every screen
+     * status colour comes from the same tokens the rest of the app
+       uses, and is never the only signal — every state also has a
+       word
+     * everything is sized in rem and wraps, so a long product name
+       cannot push the numbers out of the card
+
+   Only the classes this page introduces live here. Layout tokens,
+   cards, buttons and badges are reused from the shared layer.
+========================================================= */
+
+.ops-dashboard {
+    padding-bottom: 3rem;
+}
+
+/* ---- today ---- */
+
+.ops-metrics {
+    margin-bottom: 0.25rem;
+}
+
+/* ---- attention ---- */
+
+.ops-alerts {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+
+.ops-alert {
+    border: 1px solid var(--border);
+    border-left-width: 4px;
+    border-radius: 12px;
+    padding: 0.85rem 1rem;
+    background: var(--surface);
+}
+
+.ops-alert-critical {
+    border-left-color: var(--danger);
+    background: var(--danger-bg);
+}
+
+.ops-alert-warning {
+    border-left-color: var(--warning);
+    background: var(--warning-bg);
+}
+
+.ops-alert-info {
+    border-left-color: var(--sky-strong);
+    background: var(--sky);
+}
+
+.ops-alert-title {
+    font-weight: 700;
+    font-size: 0.95rem;
+    line-height: 1.3;
+    margin-bottom: 0.2rem;
+}
+
+.ops-alert-link {
+    display: inline-block;
+    margin-top: 0.45rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--sky-strong);
+    text-decoration: none;
+}
+
+.ops-alert-link:hover {
+    text-decoration: underline;
+}
+
+.ops-capabilities {
+    margin-top: 1rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.ops-capabilities summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.ops-capabilities ul {
+    margin: 0.5rem 0 0;
+    padding-left: 1.1rem;
+}
+
+.ops-capabilities li {
+    margin-bottom: 0.35rem;
+}
+
+/* ---- live board ---- */
+
+.ops-board {
+    display: flex;
+    gap: 0.85rem;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+    scroll-snap-type: x proximity;
+}
+
+.ops-column {
+    flex: 0 0 16.5rem;
+    scroll-snap-align: start;
+    background: rgba(15, 23, 42, .03);
+    border: 1px solid var(--border-soft);
+    border-radius: 14px;
+    padding: 0.75rem;
+    min-height: 8rem;
+}
+
+.ops-column-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.ops-column-label {
+    font-weight: 700;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.ops-column-count {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    font-size: 0.8rem;
+    background: rgba(15, 23, 42, .08);
+    border-radius: 999px;
+    padding: 0.1rem 0.55rem;
+}
+
+.ops-column-hint {
+    margin: 0.2rem 0 0.6rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ops-column-list {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.ops-column-empty {
+    text-align: center;
+    color: var(--slate2);
+    font-size: 0.8rem;
+    padding: 0.4rem 0;
+}
+
+.ops-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.6rem 0.7rem;
+}
+
+.ops-card + .ops-card {
+    margin-top: 0;
+}
+
+.ops-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.ops-card-head .product-name {
+    font-size: 0.95rem;
+}
+
+.ops-card-customer {
+    font-size: 0.85rem;
+    margin-top: 0.1rem;
+}
+
+.ops-card-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.15rem 0.5rem;
+    margin: 0.5rem 0 0;
+    font-size: 0.78rem;
+}
+
+.ops-card-facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.35rem;
+}
+
+.ops-card-facts dt {
+    color: var(--muted);
+}
+
+.ops-card-facts dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.ops-card-note {
+    margin: 0.45rem 0 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--warning);
+}
+
+.ops-card-compact {
+    font-size: 0.85rem;
+}
+
+/* ---- recent activity ---- */
+
+.ops-activity {
+    display: block;
+}
+
+.ops-activity-amount {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ops-onboarding {
+    margin-top: 1rem;
+}
+
+/* ---- workspace navigation ---- */
+
+.workspace-shell {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(250, 249, 247, .92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.workspace-nav {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding: 0.4rem clamp(1rem, 4vw, 2.5rem);
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.workspace-nav-link {
+    flex: 0 0 auto;
+    padding: 0.4rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--slate2);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.workspace-nav-link:hover {
+    background: rgba(15, 23, 42, .06);
+}
+
+.workspace-nav-link.is-current {
+    background: rgba(15, 23, 42, .92);
+    color: #fff;
+}
+
+/* ---- tablet: the board is used on a pass, so it gets more room ---- */
+
+@media (min-width: 720px) {
+
+    .ops-column {
+        flex-basis: 18rem;
+    }
+}
+
+@media (max-width: 640px) {
+
+    .ops-card-facts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -26,6 +26,7 @@ interesting failures live in the interaction: restoring an archived
 category must not silently put a sold-out item back on sale.
 """
 
+import re
 from contextlib import contextmanager
 from io import BytesIO
 import os
@@ -2445,6 +2446,15 @@ class TestManagementPage:
         """
         An `<a href>` to archive would let a prefetcher archive a menu
         item by loading a page.
+
+        The assertion is per link, not per page: the archive URL is in
+        the page on purpose, as the `action` of a POST form. What must
+        not exist is a *link* to it. A page-wide check of the form
+        "if any href starts with the menu base, no marker may appear
+        anywhere" used to express that, and it stopped being true the
+        moment the workspace navigation added a plain link to /menu —
+        while still passing for every page that had no links at all.
+        Checking each href directly states the property it means.
         """
 
         base = f"/business/{tenant['business_id']}/menu"
@@ -2455,8 +2465,23 @@ class TestManagementPage:
 
         body = client.get(base).get_data(as_text=True)
 
+        hrefs = re.findall(r'href="([^"]*)"', body)
+
+        assert hrefs, "the page should still have links to check"
+
         for marker in ("/archive", "/restore", "/delete"):
-            assert f'href="{base}' not in body or marker not in body
+
+            offenders = [
+                href for href in hrefs if marker in href
+            ]
+
+            assert not offenders, (
+                f"{marker} is reachable by GET through {offenders}"
+            )
+
+        # The state-changing URLs are still on the page, as POST form
+        # actions, which is how a staff member is meant to use them.
+        assert "method=\"POST\"" in body or "method='POST'" in body
 
     def test_the_legacy_create_page_renders(self, app, client, tenant):
         response = client.get(

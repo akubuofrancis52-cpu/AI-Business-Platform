@@ -19,6 +19,15 @@
 
 {% block title %}Order Station — {{ business.name }}{% endblock %}
 
+{#
+    The station is a full-screen tablet surface, not a page inside the
+    restaurant workspace, so it opts out of the workspace navigation
+    that base.html adds everywhere else. A tablet on the pass should
+    not show a second row of links above the orders.
+#}
+
+{% block workspace_nav %}{% endblock %}
+
 {% block content %}
 
 

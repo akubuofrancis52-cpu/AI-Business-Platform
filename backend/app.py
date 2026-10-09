@@ -68,6 +68,7 @@ from services.inventory import reserve_inventory_for_order, consume_inventory_fo
 from services.onboarding import service as onboarding_service
 from services.menu import service as menu_service
 from services.menu_import import service as import_service
+from services.dashboard import service as dashboard_service
 
 # ============================================================
 # PHASE 1 — RESTAURANT OPERATIONS CORE
@@ -2880,8 +2881,49 @@ def order_can_be_cancelled(order):
 
 
 # ============================================================
-# BUSINESS DASHBOARD
+# BUSINESS OPERATIONS DASHBOARD (PHASE 1.4)
 # ============================================================
+#
+# This is the screen an owner opens to answer "what is happening in my
+# restaurant right now". Every number, card and alert on it comes from
+# services.dashboard.service, which reads the same tables the order
+# pipeline, the order station and the menu service already write to.
+#
+# Two rules are enforced here rather than left to the template:
+#
+#   1. The restaurant comes from the URL but the *permission* comes
+#      from the session. A business_id in a query string is a request,
+#      not an authorisation, so both must agree before anything is
+#      read. The same shape as `_import_owner_required`: refuse on
+#      None, so authorisation cannot be forgotten at a call site.
+#
+#   2. No widget decides anything. The service returns real values or
+#      None, and the template renders what it is given.
+
+
+def _dashboard_business_or_refuse(business_id):
+    """
+    The restaurant this session may view, or a response that refuses.
+
+    No session is a login redirect; a session that does not own the
+    restaurant is a 404. A 404 rather than a 403 is deliberate and is
+    what the rest of the app does: confirming that another
+    restaurant's dashboard exists is itself a disclosure.
+    """
+
+    if "user_id" not in session:
+        return None, redirect("/login")
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=session["user_id"],
+    ).first()
+
+    if business is None:
+        return None, ("Business not found", 404)
+
+    return business, None
+
 
 @app.route(
     "/business/<int:business_id>"
@@ -2890,304 +2932,98 @@ def business_dashboard(
     business_id
 ):
 
-    if "user_id" not in session:
+    business, refusal = _dashboard_business_or_refuse(business_id)
 
-        return redirect(
-            "/login"
-        )
+    if refusal is not None:
+        return refusal
 
-    business = Business.query.filter_by(
-        id=business_id,
-        owner_id=session["user_id"]
-    ).first()
-
-    if not business:
-
-        return "Business not found", 404
-
-    # --------------------------------------------------------
-    # MENU
-    # --------------------------------------------------------
-
-    menu_items = Menu.query.filter_by(
-        business_id=business.id
-    ).all()
-
-    # --------------------------------------------------------
-    # ORDERS
-    # --------------------------------------------------------
-
-    orders = (
-        Order.query
-        .filter_by(
-            business_id=business.id
-        )
-        .order_by(
-            Order.id.desc()
-        )
-        .all()
-    )
-
-    recent_orders = orders[:8]
-
-    # --------------------------------------------------------
-    # CUSTOMERS
-    # --------------------------------------------------------
-
-    customers = Customer.query.filter_by(
-        business_id=business.id
-    ).all()
-
-    # --------------------------------------------------------
-    # PAYMENT-AWARE ANALYTICS
-    # --------------------------------------------------------
-
-    paid_orders = paid_orders_for_business(
-        orders
-    )
-
-    total_orders = len(
-        orders
-    )
-
-    total_customers = len(
-        customers
-    )
-
-    total_revenue = sum(
-
-        float(
-            order.total_price or 0
-        )
-
-        for order in paid_orders
-    )
-
-    pending_orders = sum(
-        1
-        for order in orders
-        if order.status == "Pending"
-    )
-
-    preparing_orders = sum(
-        1
-        for order in orders
-        if order.status == "Preparing"
-    )
-
-    ready_orders = sum(
-        1
-        for order in orders
-        if order.status == "Ready"
-    )
-
-    completed_orders = sum(
-        1
-        for order in orders
-        if order.status == "Completed"
-    )
-
-    cancelled_orders = sum(
-        1
-        for order in orders
-        if order.status == "Cancelled"
-    )
-
-    unpaid_orders = sum(
-        1
-        for order in orders
-        if not is_order_paid(order)
-        and order.status != "Cancelled"
-    )
-
-    paid_order_count = len(
-        paid_orders
-    )
-
-    active_orders = (
-        pending_orders
-        + preparing_orders
-        + ready_orders
-    )
-
-    average_order_value = (
-
-        total_revenue / paid_order_count
-
-        if paid_order_count
-
-        else 0
-    )
-
-    # --------------------------------------------------------
-    # TOP SELLING ITEMS
-    # --------------------------------------------------------
-
-    item_sales = {}
-
-    for order in paid_orders:
-
-        for item in order.items:
-
-            name = item.name
-
-            if name not in item_sales:
-
-                item_sales[name] = {
-
-                    "name": name,
-
-                    "quantity": 0,
-
-                    "revenue": 0
-                }
-
-            item_sales[name][
-                "quantity"
-            ] += int(
-                item.quantity or 0
-            )
-
-            item_sales[name][
-                "revenue"
-            ] += float(
-                item.subtotal or 0
-            )
-
-    top_items = sorted(
-
-        item_sales.values(),
-
-        key=lambda item:
-            item["quantity"],
-
-        reverse=True
-
-    )[:5]
-
-    # --------------------------------------------------------
-    # ORDER STATUS
-    # --------------------------------------------------------
-
-    order_status = {
-
-        "Pending":
-            pending_orders,
-
-        "Preparing":
-            preparing_orders,
-
-        "Ready":
-            ready_orders,
-
-        "Completed":
-            completed_orders,
-
-        "Cancelled":
-            cancelled_orders
-    }
-
-    # --------------------------------------------------------
-    # 7-DAY REVENUE
-    # --------------------------------------------------------
-
-    today = datetime.now(timezone.utc).date()
-
-    revenue_chart = []
-
-    for days_ago in range(
-        6,
-        -1,
-        -1
-    ):
-
-        chart_date = (
-            today
-            - timedelta(
-                days=days_ago
-            )
-        )
-
-        daily_revenue = 0
-
-        for order in paid_orders:
-
-            if not order.created_at:
-
-                continue
-
-            if (
-                order.created_at.date()
-                == chart_date
-            ):
-
-                daily_revenue += float(
-                    order.total_price or 0
-                )
-
-        revenue_chart.append({
-
-            "date":
-                chart_date.strftime("%a"),
-
-            "full_date":
-                chart_date.strftime("%d %b"),
-
-            "revenue":
-                daily_revenue
-        })
+    view = dashboard_service.build_view(business)
 
     return render_template(
-
         "business_dashboard.html",
-
         business=business,
-
+        view=view,
+        metrics=view["metrics"],
+        board=view["board"],
+        attention=view["attention"],
+        activity=view["activity"],
+        widget_errors=view["errors"],
         onboarding_pending=bool(
             getattr(business, "onboarding", None)
             and not business.onboarding.went_live_at
         ),
-
-        menu_items=menu_items,
-
-        orders=orders,
-
-        recent_orders=recent_orders,
-
-        customers=customers,
-
-        total_orders=total_orders,
-
-        total_customers=total_customers,
-
-        total_revenue=total_revenue,
-
-        pending_orders=pending_orders,
-
-        preparing_orders=preparing_orders,
-
-        ready_orders=ready_orders,
-
-        completed_orders=completed_orders,
-
-        cancelled_orders=cancelled_orders,
-
-        unpaid_orders=unpaid_orders,
-
-        paid_order_count=paid_order_count,
-
-        active_orders=active_orders,
-
-        average_order_value=average_order_value,
-
-        top_items=top_items,
-
-        revenue_chart=revenue_chart,
-
-        order_status=order_status,
-
-        revenue=total_revenue
     )
+
+
+@app.route(
+    "/business/<int:business_id>/dashboard/live"
+)
+def business_dashboard_live(
+    business_id
+):
+    """
+    The parts of the dashboard that change while nobody is looking at
+    them: today's numbers, the live board and the alert count.
+
+    Polled by the dashboard instead of re-rendering the page, because
+    the expensive part of this screen is not the HTML — it is deciding
+    that nothing changed, which a full reload throws away.
+
+    The response is the same tenant-scoped data the page renders, from
+    the same service, so the two cannot disagree.
+    """
+
+    business, refusal = _dashboard_business_or_refuse(business_id)
+
+    if refusal is not None:
+        return refusal
+
+    metrics = dashboard_service.today_metrics(business.id)
+    board = dashboard_service.live_board(business.id)
+    attention = dashboard_service.attention(business)
+
+    return jsonify({
+        "generated_at": dashboard_service.utcnow().isoformat(),
+        "timezone_label": metrics.get("timezone_label", "UTC"),
+        "metrics": {
+            "orders": metrics.get("orders", 0),
+            "revenue": metrics.get("revenue", 0.0),
+            "open_orders": metrics.get("open_orders", 0),
+            "paid_orders": metrics.get("paid_orders", 0),
+            "active_customers": metrics.get("active_customers", 0),
+            "messages": metrics.get("messages", 0),
+        },
+        "board": [
+            {
+                "key": column["key"],
+                "label": column["label"],
+                "orders": [
+                    {
+                        "reference": card["reference"],
+                        "customer_name": card["customer_name"],
+                        "status_label": card["status_label"],
+                        "total": card["total"],
+                        "item_count": card["item_count"],
+                        "age": card["age"],
+                    }
+                    for card in column["orders"]
+                ],
+            }
+            for column in board["columns"]
+        ],
+        "board_total": board["total"],
+        "board_truncated": board["truncated"],
+        "alerts": [
+            {
+                "kind": alert["kind"],
+                "severity": alert["severity"],
+                "title": alert["title"],
+                "count": alert["count"],
+            }
+            for alert in attention["alerts"]
+        ],
+        "critical": attention["critical"],
+    })
 
 
 # ============================================================

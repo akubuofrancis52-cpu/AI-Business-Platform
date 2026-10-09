@@ -318,14 +318,55 @@ CANONICAL_STATUSES = (
     "CANCELLED",
 )
 
+#: Every literal that `lifecycle.normalize_status` maps onto one of
+#: CANONICAL_STATUSES, in all three casings the deployed databases
+#: actually contain.
+#:
+#: This used to be a hand-written list of the five title-case legacy
+#: spellings ("Pending", "Preparing", "Ready", "Completed",
+#: "Cancelled"), on the stated assumption that those were the only
+#: legacy values that could exist. They are not. `LEGACY_STATUS_ALIASES`
+#: is a lowercase table that also maps "confirmed", "in_progress",
+#: "on_the_way", "cancelled" and "canceled", and `normalize_status`
+#: lowercases its input before looking it up — so every one of those is
+#: a status the application reads as perfectly valid.
+#:
+#: Two things followed from the list being narrower than the reader:
+#:
+#: 1. The migration could not be applied to a real deployment. Adding
+#:    the constraint validates every existing row, so a database
+#:    holding one lowercase legacy status made
+#:    `ALTER TABLE ... ADD CONSTRAINT` raise CheckViolation and the
+#:    whole Phase 1 schema rollout fail. The constraint is supposed to
+#:    be safe precisely *because* legacy rows are left alone.
+#: 2. Any code path that wrote a legacy spelling — rather than
+#:    normalizing first — was rejected by the database while being
+#:    accepted by the application that has to read it back.
+#:
+#: The list is derived from `LEGACY_STATUS_ALIASES` rather than
+#: restated, so a future alias cannot drift out of the constraint the
+#: same way. It is computed lazily and cached, because importing
+#: `services` at module import time would make this standalone script
+#: depend on the application package being importable, and the
+#: migration runner executes it as its own process.
+def _permitted_statuses():
+    from services.orders.lifecycle import (
+        ALL_STATUSES,
+        LEGACY_STATUS_ALIASES,
+    )
+
+    permitted = set(ALL_STATUSES)
+
+    for legacy in LEGACY_STATUS_ALIASES:
+        permitted.add(legacy)
+        permitted.add(legacy.upper())
+        permitted.add(legacy.capitalize())
+
+    return tuple(sorted(permitted))
+
+
 #: Kept so pre-migration rows do not violate the constraint.
-LEGACY_STATUSES = (
-    "Pending",
-    "Preparing",
-    "Ready",
-    "Completed",
-    "Cancelled",
-)
+LEGACY_STATUSES = _permitted_statuses()
 
 FULFILLMENT_CHECK_NAME = "ck_order_fulfillment_method"
 STATUS_CHECK_NAME = "ck_order_status_canonical"

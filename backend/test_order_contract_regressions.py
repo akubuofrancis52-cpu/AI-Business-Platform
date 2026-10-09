@@ -1868,7 +1868,35 @@ def test_replayed_delivery_keeps_one_preview(
 
     with app.app_context():
 
+        # The price this business sells lemonade at, read from the menu
+        # row rather than copied from MENU_A. A line that arrived from
+        # any other source would carry that source's price, so pinning
+        # it here is what separates "this message wrote this line"
+        # from "something else was already in the row".
+        lemonade_price = Menu.query.filter_by(
+            business_id=business_id,
+            name="Lemonade",
+        ).first().price
+
         phone = _new_customer(business_id)
+
+        customer = Customer.query.filter_by(
+            business_id=business_id,
+            phone=phone,
+        ).first()
+
+        assert customer is not None
+
+        # Every draft that exists anywhere in the database, recorded
+        # before this message is processed. A replay must write to one
+        # row and touch no other; anything that moved underneath here
+        # is another tenant's order being read or written by this
+        # delivery.
+        foreign_before = {
+            row.id: (row.items_json, row.total_price, row.revision)
+            for row in PendingOrder.query.all()
+            if row.id != customer.id
+        }
 
         for _ in range(2):
 
@@ -1878,11 +1906,6 @@ def test_replayed_delivery_keeps_one_preview(
                 "2 lemonades",
                 turn_message_id=turn_message_id,
             )
-
-        customer = Customer.query.filter_by(
-            business_id=business_id,
-            phone=phone,
-        ).first()
 
         previews = PendingOrder.query.filter_by(
             business_id=business_id,
@@ -1894,8 +1917,100 @@ def test_replayed_delivery_keeps_one_preview(
             f"preview, got {len(previews)}"
         )
 
-        items = json.loads(
-            previews[0].items_json
+        preview = previews[0]
+
+        items = json.loads(preview.items_json)
+
+        # This draft belongs to a phone number this module has just
+        # minted, and it is the first thing written to it, so the only
+        # line that may be in it is the lemonade the message named.
+        #
+        # Reading items[0] was right, and the reason it failed in a
+        # full-suite run was not a legitimate pre-existing line: a line
+        # from another test module was already sitting in this row.
+        # That row was an orphaned PendingOrder whose customer and
+        # business had been deleted by test_frontend_render.py's
+        # teardown, which truncated whole tables. SQLite handed the
+        # freed rowids out again, this module allocated the same
+        # business_id/customer_id, and the pending-order merge -
+        # correctly scoped to (business_id, customer_id) - adopted the
+        # orphan. The production code was never reading another
+        # tenant's draft; two tenants had been given one identity.
+        #
+        # The assertions are per name and the length is pinned, so the
+        # property survives line ordering and still fails if a line
+        # this message never named turns up.
+        assert len(items) == 1, (
+            "a draft created for this message must hold only what the "
+            f"message named, got {items}"
         )
 
-        assert items[0]["quantity"] == 2
+        lemonades = [
+            item for item in items
+            if str(item.get("name", "")).lower() == "lemonade"
+        ]
+
+        assert len(lemonades) == 1, (
+            "the replayed delivery must leave exactly one lemonade "
+            f"line, got {items}"
+        )
+
+        lemonade = lemonades[0]
+
+        assert lemonade["quantity"] == 2, (
+            "the replay must not add the quantity a second time, "
+            f"got {lemonade['quantity']}"
+        )
+
+        # A replay that reaches this row a second time merges into the
+        # line already there rather than appending, so quantity still
+        # reads 2. It is the *price* that betrays an adopted foreign
+        # line: this business sells lemonade at its own price, and a
+        # line carried in from a row belonging to some other menu
+        # keeps that menu's price. Name and quantity alone cannot tell
+        # the two apart.
+        assert float(lemonade["price"]) == float(lemonade_price), (
+            "the line must be priced from this business's own menu, "
+            f"expected {lemonade_price}, got {lemonade['price']}"
+        )
+
+        assert float(lemonade["subtotal"]) == float(
+            lemonade_price * 2
+        ), (
+            "the subtotal must be this menu's price times the ordered "
+            f"quantity, expected {lemonade_price * 2}, "
+            f"got {lemonade['subtotal']}"
+        )
+
+        # The stored total is the sum of the stored lines, so it fails
+        # for the same reason even if a single line were tampered
+        # with.
+        assert float(preview.total_price) == float(
+            lemonade_price * 2
+        ), (
+            "the stored total must be this business's price times two, "
+            f"expected {lemonade_price * 2}, "
+            f"got {preview.total_price}"
+        )
+
+        # Cross-tenant containment. This delivery resolved, claimed
+        # and merged against exactly one draft. No other draft in the
+        # database may have been read into it or written by it.
+        foreign_after = {
+            row.id: (row.items_json, row.total_price, row.revision)
+            for row in PendingOrder.query.all()
+            if row.id != preview.id
+        }
+
+        assert foreign_after == foreign_before, (
+            "a replayed delivery modified a pending order that is not "
+            "this customer's own; before/after differ on ids "
+            f"{sorted(set(foreign_before) ^ set(foreign_after))} and "
+            "on contents for "
+            f"{sorted(k for k in set(foreign_before) & set(foreign_after) if foreign_before[k] != foreign_after[k])}"
+        )
+
+        # The customer's own draft must belong to this customer of
+        # this business, both of which were minted above.
+        assert preview.customer_id == customer.id
+        assert preview.business_id == business_id

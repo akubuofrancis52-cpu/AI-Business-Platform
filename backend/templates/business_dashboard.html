@@ -1,17 +1,36 @@
 {% extends "base.html" %}
 
 {% block title %}
-{{ business.name }} • Botify
+Operations — {{ business.name }} • Botify
 {% endblock %}
+
+{#
+    Restaurant operations dashboard (Phase 1.4).
+
+    This page decides nothing. Every value below was computed by
+    services.dashboard.service from the restaurant's own rows, and a
+    widget that could not be computed arrives as None with a reason —
+    the template shows "not available" rather than a zero, because a
+    zero would be a claim about the restaurant's business that nobody
+    has evidence for.
+
+    The same service feeds /dashboard/live, which this page polls, so
+    the numbers on screen and the numbers on the wire cannot drift.
+#}
 
 {% block content %}
 
-
 <div class="container-fluid">
 
-    <div class="business-dashboard motion-page">
+    <div
+        class="business-dashboard ops-dashboard motion-page"
+        data-live-endpoint="/business/{{ business.id }}/dashboard/live"
+        data-poll-ms="20000"
+    >
 
-        <!-- HEADER -->
+        {# ============================================================
+           HEADER
+           ============================================================ #}
 
         <div class="dashboard-top">
 
@@ -19,7 +38,7 @@
 
                 <span class="status-badge">
                     <span class="status-dot"></span>
-                    Business Online
+                    Operations
                 </span>
 
                 <h1 class="dashboard-title">
@@ -27,807 +46,725 @@
                 </h1>
 
                 <p class="dashboard-subtitle">
-                    {{ business.business_type }}
+                    What is happening right now.
                 </p>
-
-                <div class="dashboard-location">
-                    📍 {{ business.address or "Address not set" }}
-                    &nbsp;&nbsp;
-                    📞 {{ business.phone or "Phone not set" }}
-                </div>
 
             </div>
 
             <div class="dashboard-actions">
 
                 <a
-                    href="/business/{{ business.id }}/ai"
+                    href="/business/{{ business.id }}/orders"
                     class="dashboard-action"
                 >
-                    🤖 AI Assistant
+                    Orders
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/order-station"
+                    class="dashboard-action"
+                >
+                    Order station
                 </a>
 
                 <a
                     href="/business/{{ business.id }}/settings"
                     class="dashboard-action"
                 >
-                    ⚙️ Settings
+                    Settings
                 </a>
 
-                <a
-                    href="/business/{{ business.id }}/ai-order"
-                    class="dashboard-action dashboard-action-primary"
+            </div>
+
+        </div>
+
+        {# ============================================================
+           WIDGET FAILURES
+           ============================================================
+
+           One failing widget must not cost the owner every other real
+           number on the page, so the failure is shown in place. #}
+
+        {% if widget_errors %}
+            <div class="flash-messages" role="alert">
+                {% for widget, reason in widget_errors.items() %}
+                    <div class="flash-message warning">
+                        The {{ widget }} panel could not be loaded
+                        just now ({{ reason }}). Everything else on
+                        this page is still real.
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        {# ============================================================
+           TODAY
+           ============================================================ #}
+
+        <section class="panel-card" id="today">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Today
+                    </span>
+
+                    <h2>Since midnight ({{ metrics.timezone_label if metrics else "UTC" }})</h2>
+                </div>
+
+                <span
+                    class="count-pill"
+                    id="ops-updated"
+                    data-generated-at="{{ metrics.generated_at.isoformat() if metrics and metrics.generated_at else '' }}"
                 >
-                    ✨ AI Order
-                </a>
-
+                    {% if metrics is not none %}
+                        {{ metrics.day_start.strftime("%H:%M") }}–{{ metrics.day_end.strftime("%H:%M") }} UTC
+                    {% endif %}
+                </span>
             </div>
 
-        </div>
+            {% if metrics is not none %}
 
-        <!-- KPI CARDS -->
+                <div class="analytics-grid ops-metrics">
 
-        <div class="analytics-grid">
+                    <div class="analytics-card">
+                        <div class="analytics-label">
+                            Orders
+                        </div>
 
-            <div class="analytics-card float-card">
+                        <div
+                            class="analytics-value"
+                            data-ops-metric="orders"
+                        >
+                            {{ metrics.orders }}
+                        </div>
 
-                <div class="analytics-label">
-                    Revenue
+                        <div class="analytics-meta">
+                            {{ metrics.open_orders }} still open
+                            &middot; {{ metrics.closed_orders }} closed
+                        </div>
+                    </div>
+
+                    <div class="analytics-card">
+                        <div class="analytics-label">
+                            Revenue received
+                        </div>
+
+                        <div
+                            class="analytics-value"
+                            data-ops-metric="revenue"
+                        >
+                            {{ "{:,.0f}".format(metrics.revenue) }} FCFA
+                        </div>
+
+                        <div class="analytics-meta">
+                            {# Paid orders that were not cancelled. An
+                               unpaid or failed payment is never
+                               counted. The closed figure is shown
+                               too, because this product takes
+                               payment before the food is ready. #}
+                            {{ metrics.paid_orders }} paid order(s)
+                            &middot;
+                            {{ "{:,.0f}".format(metrics.revenue_completed) }}
+                            FCFA from closed orders
+                        </div>
+                    </div>
+
+                    <div class="analytics-card">
+                        <div class="analytics-label">
+                            Customers
+                        </div>
+
+                        <div
+                            class="analytics-value"
+                            data-ops-metric="customers"
+                        >
+                            {{ metrics.active_customers }}
+                        </div>
+
+                        <div class="analytics-meta">
+                            {{ metrics.messages }} conversation(s)
+                            today
+                        </div>
+                    </div>
+
                 </div>
 
-                <div class="analytics-value">
-                    {{ "{:,.0f}".format(total_revenue) }}
+            {% else %}
+
+                <div class="empty-panel">
+                    Today's figures could not be loaded. The rest of
+                    this page is unaffected.
                 </div>
 
-                <div class="analytics-meta">
-                    FCFA • excluding cancelled orders
-                </div>
+            {% endif %}
 
-            </div>
+        </section>
 
-            <div class="analytics-card float-card">
+        {# ============================================================
+           ATTENTION
+           ============================================================ #}
 
-                <div class="analytics-label">
-                    Total Orders
-                </div>
-
-                <div class="analytics-value">
-                    {{ total_orders }}
-                </div>
-
-                <div class="analytics-meta">
-                    {{ active_orders }} active
-                </div>
-
-            </div>
-
-            <div class="analytics-card float-card">
-
-                <div class="analytics-label">
-                    Customers
-                </div>
-
-                <div class="analytics-value">
-                    {{ total_customers }}
-                </div>
-
-                <div class="analytics-meta">
-                    Registered customers
-                </div>
-
-            </div>
-
-            <div class="analytics-card float-card">
-
-                <div class="analytics-label">
-                    Average Order
-                </div>
-
-                <div class="analytics-value">
-                    {{ "{:,.0f}".format(average_order_value) }}
-                </div>
-
-                <div class="analytics-meta">
-                    FCFA per order
-                </div>
-
-            </div>
-
-        </div>
-
-        <!-- REVENUE + STATUS -->
-
-        <div class="dashboard-grid">
-
-            <!-- REVENUE CHART -->
-
-            <div class="dashboard-card flip-card">
-
-                <div class="card-heading">
-
-                    <h2>
-                        Revenue
-                    </h2>
-
-                    <span>
-                        Last 7 days
+        <section class="panel-card" id="attention">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot peach"></span>
+                        Attention
                     </span>
 
+                    <h2>What needs you</h2>
                 </div>
 
-                <div class="chart-wrap">
+                <span class="count-pill" id="ops-alert-count">
+                    {% if attention is not none %}
+                        {{ attention.alerts|length }}
+                    {% endif %}
+                </span>
+            </div>
 
-                    <svg
-                        class="revenue-chart"
-                        viewBox="0 0 700 270"
-                        preserveAspectRatio="none"
-                    >
+            {% if attention is not none %}
 
-                        <defs>
+                {% if attention.alerts %}
 
-                            <linearGradient
-                                id="revenueFill"
-                                x1="0"
-                                x2="0"
-                                y1="0"
-                                y2="1"
-                            >
+                    <div class="ops-alerts" id="ops-alerts">
 
-                                <stop
-                                    offset="0%"
-                                    stop-color="#3b82f6"
-                                    stop-opacity=".22"
-                                />
+                        {% for alert in attention.alerts %}
+                            <div class="ops-alert ops-alert-{{ alert.severity }}">
+                                <div class="ops-alert-title">
+                                    {{ alert.title }}
+                                </div>
 
-                                <stop
-                                    offset="100%"
-                                    stop-color="#3b82f6"
-                                    stop-opacity="0"
-                                />
+                                <div class="item-meta">
+                                    {{ alert.detail }}
+                                </div>
 
-                            </linearGradient>
-
-                        </defs>
-
-                        <line
-                            class="chart-grid-line"
-                            x1="0"
-                            y1="50"
-                            x2="700"
-                            y2="50"
-                        />
-
-                        <line
-                            class="chart-grid-line"
-                            x1="0"
-                            y1="115"
-                            x2="700"
-                            y2="115"
-                        />
-
-                        <line
-                            class="chart-grid-line"
-                            x1="0"
-                            y1="180"
-                            x2="700"
-                            y2="180"
-                        />
-
-                        {% set max_revenue = revenue_chart | map(attribute='revenue') | max %}
-
-                        {% if max_revenue == 0 %}
-                            {% set max_revenue = 1 %}
-                        {% endif %}
-
-                        {% set points = namespace(value="") %}
-
-                        {% for day in revenue_chart %}
-
-                            {% set x = (loop.index0 * 110) + 30 %}
-
-                            {% set y = 220 - ((day.revenue / max_revenue) * 170) %}
-
-                            {% if loop.first %}
-
-                                {% set points.value = x ~ "," ~ y %}
-
-                            {% else %}
-
-                                {% set points.value = points.value ~ " " ~ x ~ "," ~ y %}
-
-                            {% endif %}
-
+                                {% if alert.link %}
+                                    <a
+                                        class="ops-alert-link"
+                                        href="{{ alert.link }}"
+                                    >
+                                        Open &rarr;
+                                    </a>
+                                {% endif %}
+                            </div>
                         {% endfor %}
 
-                        <polyline
-                            class="chart-area"
-                            points="{{ points.value }} 690,220 30,220"
-                        />
+                    </div>
 
-                        <polyline
-                            class="chart-line"
-                            points="{{ points.value }}"
-                        />
+                {% else %}
 
-                        {% for day in revenue_chart %}
+                    <div class="empty-panel" id="ops-alerts">
+                        Nothing needs you right now.
+                    </div>
 
-                            {% set x = (loop.index0 * 110) + 30 %}
+                {% endif %}
 
-                            {% set y = 220 - ((day.revenue / max_revenue) * 170) %}
+                {# Conditions this page considered and deliberately
+                   does not invent. #}
 
-                            <circle
-                                class="chart-point"
-                                cx="{{ x }}"
-                                cy="{{ y }}"
-                                r="5"
-                            />
+                {% if attention.capabilities %}
+                    <details class="ops-capabilities">
+                        <summary>
+                            Not shown, and why
+                        </summary>
 
-                            <text
-                                class="chart-label"
-                                x="{{ x }}"
-                                y="248"
-                                text-anchor="middle"
-                            >
-                                {{ day.date }}
-                            </text>
+                        <ul>
+                            {% for capability in attention.capabilities %}
+                                <li>
+                                    <strong>
+                                        {{ capability.capability }}
+                                    </strong>
+                                    — {{ capability.reason }}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </details>
+                {% endif %}
 
-                        {% endfor %}
+            {% else %}
 
-                    </svg>
-
+                <div class="empty-panel">
+                    The attention panel could not be loaded.
                 </div>
 
-            </div>
+            {% endif %}
 
-            <!-- ORDER STATUS -->
+        </section>
 
-            <div class="dashboard-card flip-card">
+        {# ============================================================
+           LIVE ORDERS
+           ============================================================ #}
 
-                <div class="card-heading">
-
-                    <h2>
-                        Order Status
-                    </h2>
-
-                    <span>
-                        {{ total_orders }} total
+        <section class="panel-card" id="live">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot mint"></span>
+                        Live orders
                     </span>
 
+                    <h2>Open right now</h2>
                 </div>
 
-                <div class="status-list">
-
-                    <div class="status-row">
-
-                        <div class="status-left">
-
-                            <span class="status-color status-pending"></span>
-
-                            <span class="status-label">
-                                Pending
-                            </span>
-
-                        </div>
-
-                        <span class="status-number">
-                            {{ order_status["Pending"] }}
-                        </span>
-
-                    </div>
-
-                    <div class="status-row">
-
-                        <div class="status-left">
-
-                            <span class="status-color status-preparing"></span>
-
-                            <span class="status-label">
-                                Preparing
-                            </span>
-
-                        </div>
-
-                        <span class="status-number">
-                            {{ order_status["Preparing"] }}
-                        </span>
-
-                    </div>
-
-                    <div class="status-row">
-
-                        <div class="status-left">
-
-                            <span class="status-color status-ready"></span>
-
-                            <span class="status-label">
-                                Ready
-                            </span>
-
-                        </div>
-
-                        <span class="status-number">
-                            {{ order_status["Ready"] }}
-                        </span>
-
-                    </div>
-
-                    <div class="status-row">
-
-                        <div class="status-left">
-
-                            <span class="status-color status-completed"></span>
-
-                            <span class="status-label">
-                                Completed
-                            </span>
-
-                        </div>
-
-                        <span class="status-number">
-                            {{ order_status["Completed"] }}
-                        </span>
-
-                    </div>
-
-                    <div class="status-row">
-
-                        <div class="status-left">
-
-                            <span class="status-color status-cancelled"></span>
-
-                            <span class="status-label">
-                                Cancelled
-                            </span>
-
-                        </div>
-
-                        <span class="status-number">
-                            {{ order_status["Cancelled"] }}
-                        </span>
-
-                    </div>
-
-                </div>
-
+                <span class="count-pill" id="ops-board-total">
+                    {% if board is not none %}
+                        {{ board.total }}
+                    {% endif %}
+                </span>
             </div>
 
-        </div>
+            {% if board is not none %}
 
-        <!-- LOWER CARDS -->
+                {% if board.truncated %}
+                    <p class="item-meta">
+                        Showing the first {{ board.total }} open
+                        orders.
+                    </p>
+                {% endif %}
 
-        <div class="dashboard-lower">
+                <div class="ops-board" id="ops-board">
 
-            <!-- TOP ITEMS -->
+                    {% for column in board.columns %}
 
-            <div class="dashboard-card flip-card">
+                        <div class="ops-column" data-ops-column="{{ column.key }}">
+                            <div class="ops-column-head">
+                                <span class="ops-column-label">
+                                    {{ column.label }}
+                                </span>
 
-                <div class="card-heading">
-
-                    <h2>
-                        Top Selling Items
-                    </h2>
-
-                    <span>
-                        By quantity
-                    </span>
-
-                </div>
-
-                {% if top_items %}
-
-                <div class="product-list">
-
-                    {% for item in top_items %}
-
-                    <div class="product-row">
-
-                        <div>
-
-                            <div class="product-name">
-                                {{ item["name"] }}
+                                <span class="ops-column-count">
+                                    {{ column.orders|length }}
+                                </span>
                             </div>
 
-                            <div class="product-quantity">
-                                {{ item["quantity"] }} sold
+                            <p class="ops-column-hint">
+                                {{ column.hint }}
+                            </p>
+
+                            {# The list is what the live poll replaces.
+                               The empty marker is a sibling so it can
+                               be shown and hidden without rebuilding
+                               the cards. #}
+
+                            <div class="ops-column-list">
+                                {% for card in column.orders %}
+
+                                    <article
+                                        class="ops-card"
+                                        data-ops-card="{{ card.id }}"
+                                    >
+                                        <div class="ops-card-head">
+                                            <a
+                                                class="product-name"
+                                                href="/business/{{ business.id }}/orders"
+                                            >
+                                                Order {{ card.reference }}
+                                            </a>
+
+                                            <span class="item-meta">
+                                                {{ card.age }} &middot;
+                                                {{ card.time_of_day }}
+                                            </span>
+                                        </div>
+
+                                        <div class="ops-card-customer">
+                                            {{ card.customer_name }}
+                                            {%- if card.customer_phone_masked %}
+                                                <span class="item-meta">
+                                                    ({{ card.customer_phone_masked }})
+                                                </span>
+                                            {%- endif %}
+                                        </div>
+
+                                        <dl class="ops-card-facts">
+                                            <div>
+                                                <dt>Items</dt>
+                                                <dd>{{ card.item_count }}</dd>
+                                            </div>
+
+                                            <div>
+                                                <dt>Total</dt>
+                                                <dd>
+                                                    {{ "{:,.0f}".format(card.total) }}
+                                                    FCFA
+                                                </dd>
+                                            </div>
+
+                                            <div>
+                                                <dt>Fulfilment</dt>
+                                                <dd>{{ card.fulfillment }}</dd>
+                                            </div>
+
+                                            <div>
+                                                <dt>Payment</dt>
+                                                <dd>{{ card.payment_status }}</dd>
+                                            </div>
+                                        </dl>
+
+                                        {% if card.awaiting_pickup %}
+                                            <p class="ops-card-note">
+                                                Waiting for pickup code.
+                                            </p>
+                                        {% endif %}
+                                    </article>
+
+                                {% endfor %}
+                            </div>
+
+                            <div class="ops-column-empty">
+                                —
                             </div>
 
                         </div>
-
-                        <div class="product-revenue">
-
-                            {{ "{:,.0f}".format(item["revenue"]) }}
-                            FCFA
-
-                        </div>
-
-                    </div>
 
                     {% endfor %}
 
                 </div>
 
-                {% else %}
-
-                <div class="empty-state">
-                    No sales data yet.
-                </div>
-
-                {% endif %}
-
-            </div>
-
-            <!-- RECENT ORDERS -->
-
-            <div class="dashboard-card flip-card">
-
-                <div class="card-heading">
-
-                    <h2>
-                        Recent Orders
-                    </h2>
-
-                    <a
-                        href="/business/{{ business.id }}/orders"
-                        style="font-size:10px;color:#2563eb;font-weight:800;text-decoration:none;"
-                    >
-                        View all →
-                    </a>
-
-                </div>
-
-                {% if recent_orders %}
-
-                {% for order in recent_orders %}
-
-                <div class="recent-order">
-
-                    <div class="order-info">
-
-                        <strong>
-                            Order #{{ order.id }}
-                        </strong>
-
-                        <span>
-                            {{ order.customer_name }}
-                        </span>
-
-                    </div>
-
-                    <div class="order-side">
-
-                        <strong>
-                            {{ "{:,.0f}".format(order.total_price) }}
-                            FCFA
-                        </strong>
-
-                        <span>
-                            {{ order.status }}
-                        </span>
-
-                    </div>
-
-                </div>
-
-                {% endfor %}
-
-                {% else %}
-
-                <div class="empty-state">
-                    No orders yet.
-                </div>
-
-                {% endif %}
-
-            </div>
-
-        </div>
-
-        <!-- QUICK ACTIONS -->
-
-        <div class="quick-title">
-            Quick Actions
-        </div>
-
-        <div class="quick-actions">
-
-            <a
-                href="/business/{{ business.id }}/menu"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    &#9776;
-                </div>
-
-                <div class="quick-card-title">
-                    Manage Menu
-                </div>
-
-                <div class="quick-card-text">
-                    Categories, prices and availability
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/menu/create"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    🍔
-                </div>
-
-                <div class="quick-card-title">
-                    Add Menu
-                </div>
-
-                <div class="quick-card-text">
-                    Add a product
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/orders"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    📦
-                </div>
-
-                <div class="quick-card-title">
-                    Orders
-                </div>
-
-                <div class="quick-card-text">
-                    Manage orders
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/customers"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    👥
-                </div>
-
-                <div class="quick-card-title">
-                    Customers
-                </div>
-
-                <div class="quick-card-text">
-                    Customer CRM
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/settings"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    ⚙️
-                </div>
-
-                <div class="quick-card-title">
-                    Settings
-                </div>
-
-                <div class="quick-card-text">
-                    Manage business
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/ai"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    🤖
-                </div>
-
-                <div class="quick-card-title">
-                    AI Assistant
-                </div>
-
-                <div class="quick-card-text">
-                    Test AI
-                </div>
-            </a>
-
-            <a
-                href="/business/{{ business.id }}/ai-order"
-                class="quick-card"
-            >
-                <div class="quick-card-icon">
-                    ✨
-                </div>
-
-                <div class="quick-card-title">
-                    AI Orders
-                </div>
-
-                <div class="quick-card-text">
-                    Create an order
-                </div>
-            </a>
-
-        </div>
-
-        <!-- MENU -->
-
-        <div class="dashboard-card menu-section">
-
-            <div class="card-heading">
-
-                <h2>
-                    Menu
-                </h2>
-
-                <a
-                    href="/business/{{ business.id }}/menu/create"
-                    class="dashboard-action dashboard-action-primary"
-                >
-                    + Add Menu Item
-                </a>
-
-            </div>
-
-            {% if menu_items %}
-
-            <div style="overflow-x:auto;">
-
-                <table class="menu-table">
-
-                    <thead>
-
-                        <tr>
-
-                            <th>
-                                ITEM
-                            </th>
-
-                            <th>
-                                CATEGORY
-                            </th>
-
-                            <th>
-                                PRICE
-                            </th>
-
-                            <th>
-                                STATUS
-                            </th>
-
-                            <th>
-                                ACTIONS
-                            </th>
-
-                        </tr>
-
-                    </thead>
-
-                    <tbody>
-
-                        {% for item in menu_items %}
-
-                        <tr>
-
-                            <td>
-
-                                <div class="menu-name">
-                                    {{ item.name }}
-                                </div>
-
-                                <div class="menu-description">
-                                    {{ item.description }}
-                                </div>
-
-                            </td>
-
-                            <td>
-                                {{ item.category }}
-                            </td>
-
-                            <td>
-                                {{ "{:,.0f}".format(item.price) }}
-                                FCFA
-                            </td>
-
-                            <td>
-
-                                {% if item.available %}
-
-                                <span class="menu-status menu-available">
-                                    Available
-                                </span>
-
-                                {% else %}
-
-                                <span class="menu-status menu-unavailable">
-                                    Unavailable
-                                </span>
-
-                                {% endif %}
-
-                            </td>
-
-                            <td>
-
-                                <a
-                                    href="/menu/{{ item.id }}/edit"
-                                    class="dashboard-action"
-                                    style="margin-right:5px;"
-                                >
-                                    Edit
-                                </a>
-
-                                <form
-                                    method="POST"
-                                    action="/business/{{ business.id }}/menu/items/{{ item.id }}/{{ 'restore' if item.is_archived else 'archive' }}"
-                                    style="display:inline;"
-                                    onsubmit="return confirm('{{ 'Restore' if item.is_archived else 'Archive' }} this menu item?')"
-                                >
-                                    <button
-                                        type="submit"
-                                        class="dashboard-action"
-                                    >
-                                        {{ 'Restore' if item.is_archived else 'Archive' }}
-                                    </button>
-                                </form>
-
-                            </td>
-
-                        </tr>
-
-                        {% endfor %}
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
             {% else %}
 
-            <div class="empty-state">
-
-                <div style="font-size:38px;">
-                    🍽️
+                <div class="empty-panel">
+                    The live board could not be loaded.
                 </div>
-
-                <div style="margin-top:8px;font-weight:800;color:#111827;">
-                    No menu items yet
-                </div>
-
-                <div style="margin-top:5px;">
-                    Add your first menu item to start taking orders.
-                </div>
-
-                <a
-                    href="/business/{{ business.id }}/menu/create"
-                    class="dashboard-action dashboard-action-primary"
-                    style="margin-top:14px;"
-                >
-                    Add First Item
-                </a>
-
-            </div>
 
             {% endif %}
 
-        </div>
+        </section>
 
-        <div style="margin-top:22px;">
+        {# ============================================================
+           RECENT ACTIVITY
+           ============================================================ #}
 
-            <a
-                href="/dashboard"
-                class="dashboard-action"
-            >
-                ← Back to Businesses
-            </a>
+        <section class="panel-card" id="activity">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Recent activity
+                    </span>
 
-        </div>
+                    <h2>What just happened</h2>
+                </div>
+            </div>
+
+            {% if activity is not none %}
+
+                {% if activity %}
+
+                    <div class="ops-activity">
+                        {% for event in activity %}
+                            <div class="product-row">
+                                <div>
+                                    <div class="product-name">
+                                        {{ event.title }}
+                                    </div>
+
+                                    <div class="item-meta">
+                                        {% if event.age == "just now" %}
+                                            just now
+                                        {% else %}
+                                            {{ event.age }} ago
+                                        {% endif %}
+                                        {%- if event.detail %} &middot; {{ event.detail }}{% endif %}
+                                    </div>
+                                </div>
+
+                                <div class="ops-activity-amount">
+                                    {% if event.amount is not none %}
+                                        {{ "{:,.0f}".format(event.amount) }} FCFA
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                {% else %}
+
+                    <div class="empty-panel">
+                        Nothing has happened yet. Your first order or
+                        customer conversation will appear here.
+                    </div>
+
+                {% endif %}
+
+            {% else %}
+
+                <div class="empty-panel">
+                    Recent activity could not be loaded.
+                </div>
+
+            {% endif %}
+
+        </section>
+
+        {# ============================================================
+           QUICK ACTIONS
+           ============================================================ #}
+
+        <section class="panel-card" id="quick-actions">
+            <div class="panel-heading">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Quick actions
+                    </span>
+
+                    <h2>Where to go next</h2>
+                </div>
+            </div>
+
+            <div class="quick-actions">
+
+                <a
+                    href="/business/{{ business.id }}/orders"
+                    class="quick-card"
+                >
+                    <div class="quick-card-icon">&#9776;</div>
+                    <div class="quick-card-title">
+                        Orders
+                    </div>
+                    <div class="quick-card-text">
+                        Every order, and the state each one is in
+                    </div>
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/menu"
+                    class="quick-card"
+                >
+                    <div class="quick-card-icon">&#127828;</div>
+                    <div class="quick-card-title">
+                        Manage menu
+                    </div>
+                    <div class="quick-card-text">
+                        Prices, categories and what is available
+                    </div>
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/menu/imports"
+                    class="quick-card"
+                >
+                    <div class="quick-card-icon">&#128228;</div>
+                    <div class="quick-card-title">
+                        Import menu
+                    </div>
+                    <div class="quick-card-text">
+                        Bring a spreadsheet, PDF or photo in
+                    </div>
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/customers"
+                    class="quick-card"
+                >
+                    <div class="quick-card-icon">&#128101;</div>
+                    <div class="quick-card-title">
+                        Customers
+                    </div>
+                    <div class="quick-card-text">
+                        Who has ordered, and what they said
+                    </div>
+                </a>
+
+            </div>
+        </section>
+
+        {% if onboarding_pending %}
+            <p class="item-meta ops-onboarding">
+                Setup is not finished yet.
+                <a href="/business/{{ business.id }}/onboarding">
+                    Finish setup
+                </a>
+                — orders stay off the board until the restaurant can
+                take them.
+            </p>
+        {% endif %}
 
     </div>
 
 </div>
 
+{% endblock %}
+
+{% block scripts %}
+{#
+    Live refresh.
+
+    One endpoint, polled, no framework and no socket. The page decides
+    nothing on the client: the numbers arrive already computed and
+    tenant-scoped from /dashboard/live, and the script only writes them
+    into the elements that are already on screen. If the poll fails,
+    the last real numbers stay put and the header says the data is
+    stale, which is honest — a dashboard that silently keeps showing
+    yesterday is worse than one that admits it is behind.
+#}
+<script>
+(function () {
+    const root = document.querySelector(".ops-dashboard");
+
+    if (!root) {
+        return;
+    }
+
+    const endpoint = root.dataset.liveEndpoint;
+    const interval = parseInt(root.dataset.pollMs || "20000", 10);
+
+    if (!endpoint) {
+        return;
+    }
+
+    const updated = document.getElementById("ops-updated");
+    const alertCount = document.getElementById("ops-alert-count");
+    const boardTotal = document.getElementById("ops-board-total");
+
+    function setText(node, value) {
+        if (node && value !== null && value !== undefined) {
+            node.textContent = String(value);
+        }
+    }
+
+    function setMetric(name, value) {
+        const node = root.querySelector(
+            '[data-ops-metric="' + name + '"]'
+        );
+
+        if (node) {
+            node.textContent = value;
+        }
+    }
+
+    function renderBoard(columns) {
+        (columns || []).forEach(function (column) {
+            const node = root.querySelector(
+                '[data-ops-column="' + column.key + '"]'
+            );
+
+            if (!node) {
+                return;
+            }
+
+            const counter = node.querySelector(".ops-column-count");
+
+            if (counter) {
+                counter.textContent = String(column.orders.length);
+            }
+
+            const host = node.querySelector(".ops-column-empty");
+
+            if (column.orders.length === 0) {
+                if (host) {
+                    host.hidden = false;
+                }
+                return;
+            }
+
+            if (host) {
+                host.hidden = true;
+            }
+
+            const list = node.querySelector(".ops-column-list");
+
+            if (!list) {
+                return;
+            }
+
+            list.innerHTML = "";
+
+            column.orders.forEach(function (order) {
+                const item = document.createElement("article");
+                item.className = "ops-card ops-card-compact";
+                item.setAttribute("data-ops-card", order.reference);
+
+                const head = document.createElement("div");
+                head.className = "ops-card-head";
+
+                const reference = document.createElement("span");
+                reference.className = "product-name";
+                reference.textContent = "Order " + order.reference;
+
+                const age = document.createElement("span");
+                age.className = "item-meta";
+                age.textContent = order.age;
+
+                head.appendChild(reference);
+                head.appendChild(age);
+
+                const facts = document.createElement("div");
+                facts.className = "ops-card-customer";
+                facts.textContent =
+                    order.customer_name +
+                    " · " +
+                    order.item_count +
+                    " item(s) · " +
+                    order.total.toLocaleString() +
+                    " FCFA · " +
+                    order.status_label;
+
+                item.appendChild(head);
+                item.appendChild(facts);
+                list.appendChild(item);
+            });
+        });
+    }
+
+    function apply(payload) {
+        if (!payload) {
+            return;
+        }
+
+        setMetric("orders", payload.metrics.orders);
+        setMetric("revenue", payload.metrics.revenue.toLocaleString() + " FCFA");
+        setMetric("customers", payload.metrics.active_customers);
+
+        setText(alertCount, (payload.alerts || []).length);
+        setText(boardTotal, payload.board_total);
+
+        renderBoard(payload.board);
+
+        if (updated) {
+            updated.textContent =
+                "Updated " +
+                new Date(payload.generated_at).toLocaleTimeString() +
+                " · " +
+                payload.timezone_label;
+        }
+    }
+
+    async function poll() {
+        if (document.hidden) {
+            return;
+        }
+
+        try {
+            const response = await fetch(endpoint, {
+                headers: { "Accept": "application/json" },
+                credentials: "same-origin",
+            });
+
+            if (!response.ok) {
+                throw new Error("status " + response.status);
+            }
+
+            apply(await response.json());
+
+            if (root.dataset.stale === "1") {
+                delete root.dataset.stale;
+            }
+
+        } catch (error) {
+            if (updated) {
+                updated.textContent =
+                    "Live data unavailable — showing the last " +
+                    "figures loaded";
+            }
+        }
+    }
+
+    setInterval(poll, interval);
+
+    poll();
+})();
+</script>
 {% endblock %}

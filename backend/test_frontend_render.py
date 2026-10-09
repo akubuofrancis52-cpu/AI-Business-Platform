@@ -53,6 +53,7 @@ def tenant(app):
     from models.customer import Customer
     from models.order import Order
     from models.order_item import OrderItem
+    from models.pending_order import PendingOrder
 
     with app.app_context():
 
@@ -129,17 +130,66 @@ def tenant(app):
         # conftest's schema is session-scoped, so this fixture has
         # to remove its own rows or the next test collides on the
         # unique username/email constraints.
+        #
+        # "Its own rows" has to mean exactly that. This used to
+        # truncate whole tables instead:
+        #
+        #     for model in (OrderItem, Order, Customer, Menu, Business, User):
+        #         db.session.query(model).delete()
+        #
+        # which is not a cleanup, it is a cross-module deletion: every
+        # business, menu, customer and user that any earlier test
+        # module had created was removed out from under it. Two things
+        # followed from that, and both were invisible until a later
+        # module reused the freed identifiers.
+        #
+        # 1. PendingOrder rows were not in the list, so the drafts of
+        #    the deleted customers survived as orphans whose
+        #    business_id/customer_id pointed at nothing.
+        # 2. SQLite allocates a rowid as max(rowid) + 1, so once the
+        #    highest row is gone the next insert is handed the same
+        #    integer again. A module that later allocated the same
+        #    business_id and customer_id then adopted the orphan as
+        #    its own draft, because the pending-order merge looks up
+        #    rows by exactly those two columns.
+        #
+        #    That is how a draft created by one test module ended up
+        #    holding another module's line items. It was never a
+        #    tenant-isolation defect in the product code, which is
+        #    scoped correctly throughout; it was this fixture handing
+        #    two tenants the same primary keys.
         db.session.rollback()
 
-        for model in (
-            OrderItem,
-            Order,
-            Customer,
-            Menu,
-            Business,
-            User,
-        ):
-            db.session.query(model).delete()
+        # Owned children first. PendingOrder is the row that used to
+        # be orphaned, so it is deleted with the customer it belongs
+        # to rather than left behind.
+        db.session.query(PendingOrder).filter(
+            PendingOrder.business_id == business.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(OrderItem).filter(
+            OrderItem.order_id == order.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(Order).filter(
+            Order.id == order.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(Menu).filter(
+            Menu.id == menu.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(Customer).filter(
+            Customer.id == customer.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(Business).filter(
+            Business.id == business.id,
+        ).delete(synchronize_session=False)
+
+        db.session.query(User).filter(
+            User.id == user.id,
+        ).delete(synchronize_session=False)
 
         db.session.commit()
         db.session.remove()
@@ -153,6 +203,210 @@ def client(app, tenant):
         session["user_id"] = tenant["user_id"]
 
     return test_client
+
+
+@pytest.fixture
+def bystander_tenant(app):
+    """
+    A second tenant, created before `tenant` and verified after it.
+
+    Fixture teardown runs in the reverse of setup, so asking for this
+    fixture ahead of `tenant` is what lets the check below observe the
+    state of the database *after* the tenant fixture has been torn
+    down.
+    """
+
+    from database.db import db
+    from models.user import User
+    from models.business import Business
+    from models.menu import Menu
+    from models.customer import Customer
+    from models.pending_order import PendingOrder
+
+    with app.app_context():
+
+        db.create_all()
+
+        user = User(
+            username="render_bystander_user",
+            email="render_bystander@example.test",
+        )
+        user.set_password("test-password")
+        db.session.add(user)
+        db.session.flush()
+
+        business = Business(
+            name="Render Bystander Restaurant",
+            business_type="Restaurant",
+            owner_id=user.id,
+        )
+        db.session.add(business)
+        db.session.flush()
+
+        menu = Menu(
+            name="Bystander Special",
+            description="Not the render fixture's business",
+            price=1800.0,
+            category="Mains",
+            available=True,
+            business_id=business.id,
+        )
+        db.session.add(menu)
+        db.session.flush()
+
+        customer = Customer(
+            name="Render Bystander Customer",
+            phone="+22900000002",
+            business_id=business.id,
+        )
+        db.session.add(customer)
+        db.session.flush()
+
+        # A draft that has to survive, together with the business and
+        # the customer it belongs to.
+        draft = PendingOrder(
+            business_id=business.id,
+            customer_id=customer.id,
+            items_json=(
+                '[{"name": "Bystander Special", "quantity": 3, '
+                '"price": 1800.0, "subtotal": 5400.0}]'
+            ),
+            total_price=5400.0,
+            status="pending",
+        )
+        db.session.add(draft)
+        db.session.commit()
+
+        yield {
+            "user_id": user.id,
+            "business_id": business.id,
+            "menu_id": menu.id,
+            "customer_id": customer.id,
+        }
+
+
+@pytest.fixture
+def bystander_outlives_the_tenant_fixture(
+    app,
+    bystander_tenant,
+):
+    """
+    Assert, once `tenant` has been torn down, that its teardown only
+    removed the rows it created.
+    """
+
+    from database.db import db
+    from models.user import User
+    from models.business import Business
+    from models.menu import Menu
+    from models.customer import Customer
+    from models.pending_order import PendingOrder
+
+    yield
+
+    with app.app_context():
+
+        db.create_all()
+
+        assert Business.query.filter_by(
+            id=bystander_tenant["business_id"],
+        ).first() is not None, (
+            "the render fixture deleted a business it did not create"
+        )
+
+        assert User.query.filter_by(
+            id=bystander_tenant["user_id"],
+        ).first() is not None, (
+            "the render fixture deleted a user it did not create"
+        )
+
+        assert Menu.query.filter_by(
+            id=bystander_tenant["menu_id"],
+        ).first() is not None, (
+            "the render fixture deleted a menu it did not create"
+        )
+
+        assert Customer.query.filter_by(
+            id=bystander_tenant["customer_id"],
+        ).first() is not None, (
+            "the render fixture deleted a customer it did not create"
+        )
+
+        assert PendingOrder.query.filter_by(
+            business_id=bystander_tenant["business_id"],
+            customer_id=bystander_tenant["customer_id"],
+        ).first() is not None, (
+            "the render fixture orphaned a pending order by deleting "
+            "the business and customer behind it, which frees the row "
+            "ids for the next tenant to be handed and adopts"
+        )
+
+        db.session.query(PendingOrder).filter_by(
+            business_id=bystander_tenant["business_id"],
+            customer_id=bystander_tenant["customer_id"],
+        ).delete(synchronize_session=False)
+        db.session.query(Menu).filter_by(
+            id=bystander_tenant["menu_id"],
+        ).delete(synchronize_session=False)
+        db.session.query(Customer).filter_by(
+            id=bystander_tenant["customer_id"],
+        ).delete(synchronize_session=False)
+        db.session.query(Business).filter_by(
+            id=bystander_tenant["business_id"],
+        ).delete(synchronize_session=False)
+        db.session.query(User).filter_by(
+            id=bystander_tenant["user_id"],
+        ).delete(synchronize_session=False)
+        db.session.commit()
+
+
+def test_the_tenant_fixture_cleans_up_after_itself_only(
+    bystander_outlives_the_tenant_fixture,
+    bystander_tenant,
+    tenant,
+):
+    """
+    The teardown must remove the rows this fixture created and nothing
+    else.
+
+    It used to truncate the business, menu, customer and user tables
+    wholesale. That is invisible while the suite runs one module at a
+    time, because every module re-seeds whatever it needs. In a full
+    run it deleted rows other modules were still relying on, and -
+    because PendingOrder was not in the list - it left those
+    customers' drafts behind as orphans. SQLite then handed the freed
+    row ids out again, and a module that allocated the same
+    business_id and customer_id merged into the orphan and reported
+    another tenant's items as its own.
+
+    Two assertions pin the property that was missing.
+
+    In the body: the two fixtures were handed distinct identities in
+    the first place. Without that, "the bystander survived" proves
+    nothing - if both tenants had been given the same business_id, the
+    bystander's rows would have been indistinguishable from the rows
+    the tenant fixture owns, and a teardown that deleted either set
+    would look identical to a teardown that deleted both correctly.
+
+    In the fixture's teardown: the bystander's business, user, menu,
+    customer and draft are all still there, which pytest orders after
+    the tenant fixture's teardown because this test asks for
+    bystander_tenant ahead of tenant.
+    """
+
+    assert tenant["business_id"] != bystander_tenant["business_id"], (
+        "the two tenants must not share a business id, otherwise the "
+        "survival checks below cannot distinguish them"
+    )
+
+    assert tenant["customer_id"] != bystander_tenant["customer_id"], (
+        "the two tenants must not share a customer id, otherwise a "
+        "draft written by one is indistinguishable from the other's"
+    )
+
+    assert tenant["user_id"] != bystander_tenant["user_id"], (
+        "the two tenants must not share a user id"
+    )
 
 
 def test_homepage_renders(client):

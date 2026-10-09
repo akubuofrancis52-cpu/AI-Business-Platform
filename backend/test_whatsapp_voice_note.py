@@ -1192,11 +1192,73 @@ def test_inbound_voice_turn_anchors_the_voice_reply_to_the_wamid(
 ):
     """
     The delivery half of the real voice turn, from the worker's own
-    dispatch: the inbound wamid travels all the way into the
-    outbound voice note.
+    dispatch: the inbound wamid travels all the way into the outbound
+    voice note.
     """
     import app as app_module
 
+    from database.db import db
+    from models.business import Business
+    from models.user import User
+
+    # This test used to hardcode `business_id=1` and rely on some
+    # earlier module having left a business with that id behind. The
+    # outbound path resolves the tenant's WhatsApp identity from the
+    # business row and refuses to send when it cannot:
+    #
+    #   [OUTBOUND] business_id=1 does not resolve to a tenant;
+    #   refusing to send rather than answering from the
+    #   deployment-global number.
+    #
+    # So the assertion saw zero Graph calls and failed — but only when
+    # no earlier module happened to create a business, which is why it
+    # passed in a full run and failed whenever this module ran first or
+    # on its own. The dependency was invisible in both directions: a
+    # real failure here would have been equally masked by a leftover
+    # row.
+    #
+    # The tenant is created here, so the test states what it needs.
+    with voice_app.app_context():
+
+        owner = User(
+            username="voice_note_owner",
+            email="voice_note_owner@example.test",
+        )
+        owner.set_password("x")
+
+        db.session.add(owner)
+        db.session.flush()
+
+        business = Business(
+            name="Voice Note Turn Restaurant",
+            business_type="restaurant",
+            owner_id=owner.id,
+            whatsapp_phone_number_id="1031303756736279",
+        )
+
+        db.session.add(business)
+        db.session.commit()
+
+        business_id = business.id
+
+        try:
+
+            _assert_voice_turn_anchors_to_wamid(
+                app_module, monkeypatch, business_id
+            )
+
+        finally:
+
+            db.session.delete(business)
+            db.session.delete(owner)
+            db.session.commit()
+
+            db.session.remove()
+
+
+def _assert_voice_turn_anchors_to_wamid(
+    app_module, monkeypatch, business_id
+):
     poster = _RecordingPost()
     _install_graph_stub(monkeypatch, app_module, poster)
     _install_fake_ffmpeg(monkeypatch)
@@ -1240,7 +1302,7 @@ def test_inbound_voice_turn_anchors_the_voice_reply_to_the_wamid(
 
     try:
         app_module.process_whatsapp_message_async(
-            1,
+            business_id,
             "+15550001",
             "I would like two pizzas please",
             "Camille",

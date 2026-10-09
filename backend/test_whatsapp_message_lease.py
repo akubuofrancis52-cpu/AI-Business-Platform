@@ -58,6 +58,11 @@ from models.whatsapp_message import (
 # FIXTURES
 # ============================================================
 
+#: The WhatsApp number this module's tenant answers on. The inbound
+#: payloads name it, and the tenant is mapped to it, so the two always
+#: agree. They used to be `"1"` and unset respectively.
+LEASE_PHONE_NUMBER_ID = "1"
+
 @pytest.fixture
 def lease_app():
     """
@@ -1206,9 +1211,19 @@ def webhook_env(lease_app, monkeypatch):
                 name="D04 Lease Restaurant",
                 business_type="Restaurant",
                 owner_id=user.id,
+                whatsapp_phone_number_id=LEASE_PHONE_NUMBER_ID,
             )
             db.session.add(business)
             db.session.flush()
+
+        else:
+            # A row left over from an earlier run has to carry the
+            # mapping too, or the inbound event below resolves to no
+            # tenant and is recorded as unroutable instead of
+            # dispatched. See `_payload`.
+            business.whatsapp_phone_number_id = (
+                LEASE_PHONE_NUMBER_ID
+            )
 
         business_id = business.id
 
@@ -1255,13 +1270,26 @@ def simulate_new_process(app_module):
 
 
 def _payload(message_id, phone="+22999000001"):
+    """
+    A real-shaped Meta webhook body.
+
+    `metadata.phone_number_id` has to match the mapping on this
+    module's tenant, or `find_whatsapp_business` resolves nothing and
+    the message is recorded as unroutable and never dispatched — which
+    is a different code path entirely, and made these tests fail
+    depending on what state an earlier module had left behind:
+
+        [WA ROUTING] Unroutable WhatsApp message wamid=... : no
+        business is mapped to this WhatsApp number.
+    """
+
     return {
         "entry": [{
             "changes": [{
                 "value": {
                     "messaging_product": "whatsapp",
                     "metadata": {
-                        "phone_number_id": "1",
+                        "phone_number_id": LEASE_PHONE_NUMBER_ID,
                     },
                     "contacts": [{
                         "profile": {

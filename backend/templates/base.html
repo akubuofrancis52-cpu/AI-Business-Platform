@@ -257,6 +257,53 @@
 
     </header>
 
+    {# =========================================================
+         RESTAURANT WORKSPACE NAVIGATION (PHASE 1.4)
+
+         A second row of navigation for the screens that belong to
+         one restaurant. It is rendered only when the current URL is
+         inside a restaurant, so the public pages keep the single-row
+         marketing navbar they have always had.
+
+         A template that owns a full-screen shell of its own — the
+         order station is a tablet surface, not a page inside the
+         workspace — overrides this block with nothing.
+         ========================================================= #}
+
+    {% block workspace_nav %}
+
+        {% set workspace_business_id =
+            request.view_args.get("business_id")
+            if request.view_args else none %}
+
+        {% if session.get("user_id") and workspace_business_id %}
+
+            {% set workspace_path = request.path %}
+
+            {% set workspace_current =
+                "dashboard"
+                if workspace_path == "/business/" ~ workspace_business_id
+                else "orders"
+                if "/orders" in workspace_path
+                else "menu"
+                if "/menu/imports" not in workspace_path
+                   and "/menu" in workspace_path
+                else "import"
+                if "/menu/imports" in workspace_path
+                else "customers"
+                if "/customer" in workspace_path
+                else "settings"
+                if "/settings" in workspace_path
+                else "" %}
+
+            <div class="workspace-shell">
+                {% include "_workspace_nav.html" %}
+            </div>
+
+        {% endif %}
+
+    {% endblock %}
+
 
     <!-- =========================
          PAGE CONTENT

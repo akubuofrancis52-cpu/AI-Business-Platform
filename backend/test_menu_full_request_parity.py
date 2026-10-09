@@ -106,6 +106,7 @@ def _restore_shared_state():
     from models.business import Business
     from models.customer import Customer
     from models.menu import Menu
+    from models.pending_order import PendingOrder
     from models.whatsapp_message import WhatsAppMessage
 
     from app import app
@@ -128,8 +129,34 @@ def _restore_shared_state():
             if row.id not in menus:
                 db.session.delete(row)
 
+        # A customer created here may have started an order, and
+        # `pending_order` holds a foreign key into `customer`. Deleting
+        # the customer without its drafts raised on any database that
+        # enforces foreign keys:
+        #
+        #   psycopg.errors.ForeignKeyViolation: update or delete on
+        #   table "customer" violates foreign key constraint
+        #   "pending_order_customer_id_fkey" on table "pending_order"
+        #
+        # The draft then outlived the teardown and stayed visible to
+        # every suite that ran afterwards. SQLite does not enforce
+        # foreign keys unless asked to, so this only ever failed on
+        # PostgreSQL — and, being a fixture, it was reported against
+        # whichever test ran next rather than against the test that
+        # caused it.
+        new_customers = [
+            row.id for row in Customer.query.all()
+            if row.id not in customers
+        ]
+
+        if new_customers:
+
+            PendingOrder.query.filter(
+                PendingOrder.customer_id.in_(new_customers)
+            ).delete(synchronize_session=False)
+
         for row in Customer.query.all():
-            if row.id not in customers:
+            if row.id in new_customers:
                 db.session.delete(row)
 
         for row in Business.query.all():
