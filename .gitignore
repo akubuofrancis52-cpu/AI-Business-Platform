@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 instance/
 .env
-*.db
+*.dbadmin/node_modules/
+admin/dist/
