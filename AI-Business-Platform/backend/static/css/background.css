@@ -1,0 +1,72 @@
+body {
+    background-color: var(--bg);
+    background-image:
+        radial-gradient(58% 52% at 12% 8%, rgba(255,216,194,.90) 0%, transparent 60%),
+        radial-gradient(55% 50% at 88% 14%, rgba(207,227,255,.95) 0%, transparent 62%),
+        radial-gradient(60% 55% at 78% 72%, rgba(211,245,227,.90) 0%, transparent 60%),
+        radial-gradient(48% 44% at 30% 88%, rgba(255,216,194,.55) 0%, transparent 60%);
+    background-attachment: fixed;
+}
+
+.background {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.background::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(40% 35% at 50% 30%, rgba(255,255,255,.52), transparent 72%),
+        linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.16));
+}
+
+.floating-circle {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(55px);
+    opacity: .22;
+    animation: ambientFloat 18s ease-in-out infinite alternate;
+}
+
+.circle-one {
+    width: 280px;
+    height: 280px;
+    top: 8%;
+    left: -80px;
+    background: var(--peach);
+}
+
+.circle-two {
+    width: 340px;
+    height: 340px;
+    top: 28%;
+    right: -100px;
+    background: var(--sky);
+    animation-delay: -6s;
+}
+
+.circle-three {
+    width: 300px;
+    height: 300px;
+    bottom: 5%;
+    left: 35%;
+    background: var(--mint);
+    animation-delay: -11s;
+}
+
+.mesh-band {
+    background-image:
+        radial-gradient(50% 80% at 8% 50%, rgba(211,245,227,.85), transparent 60%),
+        radial-gradient(50% 80% at 95% 30%, rgba(207,227,255,.90), transparent 60%),
+        radial-gradient(45% 70% at 60% 95%, rgba(255,216,194,.70), transparent 60%);
+}
+
+@keyframes ambientFloat {
+    from { transform: translate3d(0,0,0) scale(1); }
+    to { transform: translate3d(30px,-25px,0) scale(1.08); }
+}

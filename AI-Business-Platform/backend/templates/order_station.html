@@ -1,0 +1,408 @@
+{#
+  Restaurant order station.
+
+  This is the operational screen for the restaurant, not an admin
+  dashboard. It answers one question at a glance: what orders are we
+  working on right now, and what is the next button.
+
+  The action buttons come from `actions_for(order)`, which reads the
+  canonical lifecycle. A button for an illegal transition cannot
+  appear here, which matters because the worst moment to discover one
+  is with a customer at the counter.
+
+  The repeating alert is a property of the data, not of the page: an
+  unacknowledged order (status NEW) stays in this list on every
+  refresh until a staff member acts on it. There is no beep that has
+  to be heard to be effective.
+#}
+{% extends "base.html" %}
+
+{% block title %}Order Station — {{ business.name }}{% endblock %}
+
+{% block content %}
+
+<style>
+    .station-shell {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 16px;
+    }
+
+    .station-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding-bottom: 12px;
+        border-bottom: 2px solid #eee;
+    }
+
+    .station-brand {
+        font-weight: 700;
+        letter-spacing: 0.08em;
+    }
+
+    .station-pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+
+    .station-pill.online { background: #dcf5e3; color: #14663a; }
+    .station-pill.offline { background: #fde2e1; color: #8c1d18; }
+
+    .fulfil-pill {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+    }
+
+    .fulfil-pill.pickup { background: #e3e8fd; color: #2b3a8f; }
+    .fulfil-pill.delivery { background: #fdf0dc; color: #8a5a12; }
+
+    .order-card {
+        border: 2px solid #e6e6e6;
+        border-radius: 10px;
+        padding: 14px;
+        margin: 12px 0;
+        background: #fff;
+    }
+
+    .order-card.unacknowledged {
+        border-color: #f0b429;
+        background: #fffdf5;
+    }
+
+    .order-card.cancelled { opacity: 0.55; }
+
+    .order-ref {
+        font-weight: 700;
+        font-size: 15px;
+    }
+
+    .order-status {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        color: #555;
+    }
+
+    .order-items {
+        list-style: none;
+        padding: 0;
+        margin: 10px 0;
+    }
+
+    .order-items li {
+        padding: 3px 0;
+        font-size: 15px;
+    }
+
+    .order-meta {
+        font-size: 13px;
+        color: #444;
+        margin: 6px 0;
+    }
+
+    .order-total {
+        font-weight: 700;
+        font-size: 16px;
+        margin: 8px 0;
+    }
+
+    .order-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    .station-btn {
+        border: 0;
+        border-radius: 6px;
+        padding: 12px 18px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        color: #fff;
+        background: #2b3a8f;
+    }
+
+    .station-btn.accept { background: #14663a; }
+    .station-btn.advance { background: #2b3a8f; }
+    .station-btn.finish  { background: #444; }
+    .station-btn.reject  { background: #8c1d18; }
+
+    .station-empty {
+        padding: 40px 0;
+        text-align: center;
+        color: #777;
+    }
+
+    .code-entry {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        margin-top: 8px;
+        flex-wrap: wrap;
+    }
+
+    .code-entry input {
+        font-size: 24px;
+        letter-spacing: 0.4em;
+        padding: 8px 10px;
+        width: 150px;
+        text-align: center;
+    }
+
+    .reject-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+    }
+
+    .flash-messages {
+        margin: 12px 0;
+    }
+
+    .flash-messages .error {
+        background: #fde2e1;
+        color: #8c1d18;
+        padding: 10px;
+        border-radius: 6px;
+        font-weight: 700;
+    }
+
+    .flash-messages .success {
+        background: #dcf5e3;
+        color: #14663a;
+        padding: 10px;
+        border-radius: 6px;
+        font-weight: 700;
+    }
+</style>
+
+
+<div class="station-shell">
+
+    <div class="station-header">
+        <div>
+            <div class="station-brand">BOTIFY</div>
+            <div style="font-size:13px;color:#555;">
+                {{ business.name }}
+            </div>
+        </div>
+
+        <div style="text-align:right;">
+            {% if stations %}
+                {% for st in stations %}
+                    <span class="station-pill {{ 'online' if st.is_online else 'offline' }}">
+                        {{ st.label or st.station_kind or 'Station' }}
+                        {{ 'ONLINE' if st.is_online else 'OFFLINE' }}
+                    </span>
+                    {% if st.shift_active %}
+                        <span class="station-pill online">SHIFT ACTIVE</span>
+                    {% else %}
+                        <span class="station-pill offline">NO SHIFT</span>
+                    {% endif %}
+                {% endfor %}
+            {% else %}
+                <span class="station-pill offline">NO STATION</span>
+            {% endif %}
+        </div>
+    </div>
+
+
+    <div class="flash-messages">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="{{ category }}">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+    </div>
+
+
+    {% if not business.fulfillment_pickup_enabled
+          and not business.fulfillment_delivery_enabled %}
+        <p class="order-card" style="border-color:#8c1d18;">
+            This restaurant has both pickup and delivery turned off, so
+            no new order can be fulfilled.
+        </p>
+    {% endif %}
+
+
+    <h2 style="margin:18px 0 6px;font-size:16px;letter-spacing:0.06em;">
+        ORDERS
+    </h2>
+
+    {% if not orders %}
+        <div class="station-empty">
+            No active orders.
+        </div>
+    {% endif %}
+
+
+    {% for order in orders %}
+
+        {% set canonical = order.canonical_status %}
+        {% set actions = actions_for(order) %}
+        {% set fulfilment = order.normalized_fulfillment_method %}
+        {% set unacknowledged = canonical == 'NEW' %}
+
+        <div class="order-card {{ 'unacknowledged' if unacknowledged else '' }}">
+
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="order-ref">ORDER #{{ order.id }}</span>
+                <span class="order-status">{{ canonical }}</span>
+            </div>
+
+            <div style="margin-top:6px;">
+                <span class="fulfil-pill {{ 'pickup' if fulfilment == fulfillment_pickup else 'delivery' }}">
+                    {{ fulfilment }}
+                </span>
+                <span style="font-size:12px;color:#666;margin-left:6px;">
+                    {{ order.payment_status }}
+                </span>
+            </div>
+
+            <ul class="order-items">
+                {% for item in order.items %}
+                    <li>
+                        {{ item.quantity }} × {{ item.name }}
+                    </li>
+                {% endfor %}
+            </ul>
+
+            <div class="order-meta">
+                {{ order.customer_name }} · {{ order.customer_phone }}
+            </div>
+
+            {% if fulfilment == fulfillment_delivery and order.delivery_address %}
+                <div class="order-meta">
+                    <strong>Deliver to:</strong> {{ order.delivery_address }}
+                </div>
+                {% if order.delivery_notes %}
+                    <div class="order-meta">
+                        <strong>Notes:</strong> {{ order.delivery_notes }}
+                    </div>
+                {% endif %}
+            {% endif %}
+
+            {% if fulfilment == fulfillment_pickup and order.requested_pickup_time %}
+                <div class="order-meta">
+                    Customer said they'd collect at
+                    {{ order.requested_pickup_time.strftime('%H:%M') }}.
+                </div>
+            {% endif %}
+
+            <div class="order-total">
+                TOTAL {{ "{:,.0f}".format(order.total_price or 0) }} FCFA
+            </div>
+
+
+            {# ---- Action buttons, derived from the lifecycle ---- #}
+
+            {% if actions %}
+                <div class="order-actions">
+                    {% for action in actions %}
+                        {% if action == 'REJECT' %}
+                            <form method="POST" class="reject-row"
+                                  action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                <input type="hidden" name="action" value="REJECT">
+                                <select name="reason" class="station-btn" style="background:#fff;color:#8c1d18;">
+                                    {% for reason in rejection_reasons %}
+                                        <option value="{{ reason }}">{{ reason }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="station-btn reject">REJECT</button>
+                            </form>
+
+                        {% elif action == 'VERIFY_PICKUP' %}
+                            {# The code is entered here and posted to the
+                               deterministic verifier. The page never
+                               knows or displays the correct code. #}
+                            <form method="POST" class="code-entry"
+                                  action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                <input type="hidden" name="action" value="VERIFY_PICKUP">
+                                <input type="text"
+                                       name="code"
+                                       inputmode="numeric"
+                                       pattern="[0-9]*"
+                                       maxlength="4"
+                                       placeholder="CODE"
+                                       autocomplete="off">
+                                <button type="submit" class="station-btn finish">
+                                    VERIFY
+                                </button>
+                            </form>
+
+                        {% else %}
+                            <form method="POST"
+                                  action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                <input type="hidden" name="action" value="{{ action }}">
+                                <button type="submit"
+                                        class="station-btn {{ 'accept' if action == 'ACCEPT' else ('finish' if action == 'COMPLETE' else 'advance') }}">
+                                    {{ action.replace('_', ' ') }}
+                                </button>
+                            </form>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+
+            {# ---- Fulfillment correction, only while still NEW ---- #}
+
+            {% if canonical == 'NEW' %}
+                <form method="POST" class="reject-row"
+                      action="/business/{{ business.id }}/orders/{{ order.id }}/fulfillment">
+                    <select name="fulfillment">
+                        {% if business.fulfillment_delivery_enabled %}
+                            <option value="DELIVERY"
+                                    {{ 'selected' if fulfilment == fulfillment_delivery }}>
+                                DELIVERY
+                            </option>
+                        {% endif %}
+                        {% if business.fulfillment_pickup_enabled %}
+                            <option value="PICKUP"
+                                    {{ 'selected' if fulfilment == fulfillment_pickup }}>
+                                PICKUP
+                            </option>
+                        {% endif %}
+                    </select>
+                    <input type="text" name="delivery_address"
+                           placeholder="Address (delivery only)"
+                           value="{{ order.delivery_address or '' }}">
+                    <button type="submit" class="station-btn advance">
+                        SET FULFILLMENT
+                    </button>
+                </form>
+            {% endif %}
+
+        </div>
+
+    {% endfor %}
+
+
+    <div class="order-actions" style="margin-top:20px;">
+        <a href="/business/{{ business.id }}/orders">
+            <button type="button" class="station-btn">ALL ORDERS</button>
+        </a>
+        <a href="/business/{{ business.id }}">
+            <button type="button" class="station-btn finish">DASHBOARD</button>
+        </a>
+    </div>
+
+</div>
+
+{% endblock %}

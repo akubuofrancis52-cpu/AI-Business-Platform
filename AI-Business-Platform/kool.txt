@@ -1,0 +1,20 @@
+origin  https://github.com/akubuofrancis52-cpu/AI-Business-Platform.git (fetch)
+origin  https://github.com/akubuofrancis52-cpu/AI-Business-Platform.git (push)
+Enumerating objects: 333, done.
+Counting objects: 100% (333/333), done.
+Delta compression using up to 8 threads
+Compressing objects: 100% (326/326), done.
+Writing objects: 100% (333/333), 113.03 MiB | 1.16 MiB/s, done.
+Total 333 (delta 89), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (89/89), done.
+remote: warning: See https://gh.io/lfs for more information.
+remote: warning: File backend/voice_models/piper/en_US-lessac-medium.onnx is 60.27 MB; this is larger than GitHub's recommended maximum file size of 50.00 MB
+remote: warning: File backend/voice_models/piper/fr_FR-siwis-medium.onnx is 60.27 MB; this is larger than GitHub's recommended maximum file size of 50.00 MB
+remote: warning: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.
+remote: 
+remote: Create a pull request for 'feat/admin-react-ui' on GitHub by visiting:
+remote:      https://github.com/akubuofrancis52-cpu/AI-Business-Platform/pull/new/feat/admin-react-ui
+remote: 
+To https://github.com/akubuofrancis52-cpu/AI-Business-Platform.git
+ * [new branch]      feat/admin-react-ui -> feat/admin-react-ui
+branch 'feat/admin-react-ui' set up to track 'origin/feat/admin-react-ui'.

@@ -1,0 +1,137 @@
+.navbar {
+    position: sticky;
+    top: 0;
+    z-index: 5000;
+    width: 100%;
+    padding: 14px 20px 0;
+    background: transparent;
+}
+
+.nav-container {
+    max-width: var(--container);
+    min-height: 64px;
+    margin-inline: auto;
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-radius: var(--pill);
+    background: rgba(255,255,255,.58);
+    backdrop-filter: blur(24px) saturate(145%);
+    -webkit-backdrop-filter: blur(24px) saturate(145%);
+    border: 1px solid rgba(255,255,255,.78);
+    box-shadow: var(--shadow-soft);
+}
+
+.nav-left,
+.nav-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 6px;
+    padding: 4px 12px 4px 6px;
+}
+
+.brand::before {
+    content: "B";
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    background: var(--ink);
+    color: white;
+    font-weight: 900;
+    font-size: 15px;
+    box-shadow: 0 10px 24px -10px rgba(21,22,27,.55);
+}
+
+.brand-text {
+    color: var(--ink);
+    font-size: 17px;
+    line-height: 1.05;
+    font-weight: 900;
+    letter-spacing: -.055em;
+}
+
+.brand-text span {
+    display: block;
+    margin-top: 3px;
+    color: var(--slate2);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+
+.apple-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 9px 15px;
+    border-radius: var(--pill);
+    color: var(--slate2);
+    font-size: 13px;
+    font-weight: 650;
+    transition: var(--transition);
+}
+
+.apple-nav-btn:hover {
+    background: rgba(255,255,255,.82);
+    color: var(--ink);
+    transform: translateY(-1px);
+}
+
+.apple-nav-btn.primary {
+    background: var(--ink);
+    color: #fff;
+    box-shadow: 0 10px 26px -10px rgba(21,22,27,.55);
+}
+
+.apple-nav-btn.primary:hover {
+    background: var(--primary-hover);
+    color: #fff;
+}
+
+.apple-nav-btn.danger:hover {
+    color: #a63f3f;
+    background: rgba(255,255,255,.75);
+}
+
+@media (max-width: 760px) {
+    .navbar {
+        padding-inline: 10px;
+    }
+
+    .nav-container {
+        border-radius: 22px;
+        padding: 7px;
+    }
+
+    .brand {
+        padding-right: 4px;
+    }
+
+    .brand-text span,
+    .nav-left > .apple-nav-btn:not(.primary),
+    .nav-right .apple-nav-btn:not(.danger) {
+        display: none;
+    }
+
+    .brand::before {
+        width: 38px;
+        height: 38px;
+    }
+
+    .apple-nav-btn {
+        padding-inline: 13px;
+    }
+}
