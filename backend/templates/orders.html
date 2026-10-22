@@ -1,0 +1,800 @@
+```html
+{% extends "base.html" %}
+
+{% block title %}
+Orders • {{ business.name }}
+{% endblock %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <div class="orders-page motion-page">
+
+        <!-- ==========================================================
+             HEADER
+        =========================================================== -->
+
+        <div class="orders-header">
+
+            <div>
+                <h1>
+                    Orders
+                </h1>
+
+                <p>
+                    Manage orders and payment status for {{ business.name }}
+                </p>
+            </div>
+
+            <div>
+                <a
+                    href="/business/{{ business.id }}/orders/create"
+                    class="btn btn-primary"
+                >
+                    + New Order
+                </a>
+            </div>
+
+        </div>
+
+
+        <!-- ==========================================================
+             STATS
+        =========================================================== -->
+
+        {% set pending_count =
+            orders
+            | selectattr("status", "equalto", "Pending")
+            | list
+            | length
+        %}
+
+        {% set preparing_count =
+            orders
+            | selectattr("status", "equalto", "Preparing")
+            | list
+            | length
+        %}
+
+        {% set ready_count =
+            orders
+            | selectattr("status", "equalto", "Ready")
+            | list
+            | length
+        %}
+
+        {% set completed_count =
+            orders
+            | selectattr("status", "equalto", "Completed")
+            | list
+            | length
+        %}
+
+        {% set cancelled_count =
+            orders
+            | selectattr("status", "equalto", "Cancelled")
+            | list
+            | length
+        %}
+
+        {% set paid_count = namespace(value=0) %}
+
+        {% set unpaid_count = namespace(value=0) %}
+
+        {% for order in orders %}
+
+            {% if order.payment_status|default("Unpaid")|lower == "paid" %}
+
+                {% set paid_count.value =
+                    paid_count.value + 1
+                %}
+
+            {% else %}
+
+                {% set unpaid_count.value =
+                    unpaid_count.value + 1
+                %}
+
+            {% endif %}
+
+        {% endfor %}
+
+
+        <div class="order-stats">
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
+                    Pending
+                </div>
+
+                <div class="order-stat-value">
+                    {{ pending_count }}
+                </div>
+
+            </div>
+
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
+                    Preparing
+                </div>
+
+                <div class="order-stat-value">
+                    {{ preparing_count }}
+                </div>
+
+            </div>
+
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
+                    Ready
+                </div>
+
+                <div class="order-stat-value">
+                    {{ ready_count }}
+                </div>
+
+            </div>
+
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
+                    Paid Orders
+                </div>
+
+                <div class="order-stat-value">
+                    {{ paid_count.value }}
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- ==========================================================
+             PAYMENT NOTICE
+        =========================================================== -->
+
+        <div
+            class="payment-info-banner"
+            style="
+                margin:20px 0;
+                padding:16px 20px;
+                border-radius:14px;
+                background:rgba(255,255,255,0.72);
+                border:1px solid rgba(0,0,0,0.06);
+            "
+        >
+
+            <div style="font-weight:700;">
+                Revenue is payment-based
+            </div>
+
+            <div
+                style="
+                    margin-top:4px;
+                    opacity:.7;
+                    font-size:14px;
+                "
+            >
+                Orders only count toward revenue after their payment
+                has been successfully recorded.
+            </div>
+
+        </div>
+
+
+        <!-- ==========================================================
+             ORDERS
+        =========================================================== -->
+
+        {% if orders %}
+
+        <div class="orders-list">
+
+            {% for order in orders %}
+
+            {% set payment_status =
+                order.payment_status|default("Unpaid")
+            %}
+
+
+            <article class="order-card flip-card">
+
+                <!-- ==================================================
+                     TOP
+                =================================================== -->
+
+                <div class="order-top">
+
+                    <div>
+
+                        <div class="order-number">
+                            Order #{{ order.id }}
+                        </div>
+
+                        <div class="order-customer">
+
+                            {{ order.customer_name }}
+
+                            <span>
+                                •
+                            </span>
+
+                            {{ order.customer_phone }}
+
+                        </div>
+
+
+                        {% if order.created_at %}
+
+                        <div
+                            class="item-meta"
+                            style="margin-top:5px;"
+                        >
+                            {{ order.created_at.strftime(
+                                "%d %b %Y, %H:%M"
+                            ) }}
+                        </div>
+
+                        {% endif %}
+
+                    </div>
+
+
+                    <!-- ORDER STATUS -->
+
+                    <div>
+
+                        {% if order.status == "Pending" %}
+
+                        <div class="status-badge-custom status-pending">
+                            <span class="status-dot-custom"></span>
+                            Pending
+                        </div>
+
+                        {% elif order.status == "Preparing" %}
+
+                        <div class="status-badge-custom status-preparing">
+                            <span class="status-dot-custom"></span>
+                            Preparing
+                        </div>
+
+                        {% elif order.status == "Ready" %}
+
+                        <div class="status-badge-custom status-ready">
+                            <span class="status-dot-custom"></span>
+                            Ready
+                        </div>
+
+                        {% elif order.status == "Completed" %}
+
+                        <div class="status-badge-custom status-completed">
+                            <span class="status-dot-custom"></span>
+                            Completed
+                        </div>
+
+                        {% elif order.status == "Cancelled" %}
+
+                        <div class="status-badge-custom status-cancelled">
+                            <span class="status-dot-custom"></span>
+                            Cancelled
+                        </div>
+
+                        {% else %}
+
+                        <div class="status-badge-custom">
+
+                            <span class="status-dot-custom"></span>
+
+                            {{ order.status }}
+
+                        </div>
+
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+
+                <div class="order-divider"></div>
+
+
+                <!-- ==================================================
+                     PAYMENT STATUS
+                =================================================== -->
+
+                <div
+                    style="
+                        display:flex;
+                        justify-content:space-between;
+                        align-items:center;
+                        gap:15px;
+                        margin-bottom:18px;
+                    "
+                >
+
+                    <div>
+
+                        <div
+                            style="
+                                font-size:12px;
+                                text-transform:uppercase;
+                                letter-spacing:.08em;
+                                opacity:.55;
+                                font-weight:700;
+                            "
+                        >
+                            Payment
+                        </div>
+
+
+                        <div
+                            style="
+                                margin-top:4px;
+                                font-weight:700;
+                            "
+                        >
+
+                            {% if payment_status|lower == "paid" %}
+
+                            <span style="color:#16803c;">
+                                ✓ Paid
+                            </span>
+
+                            {% elif payment_status|lower == "refunded" %}
+
+                            <span style="color:#b42318;">
+                                ↩ Refunded
+                            </span>
+
+                            {% elif payment_status|lower == "failed" %}
+
+                            <span style="color:#b42318;">
+                                ✕ Payment Failed
+                            </span>
+
+                            {% else %}
+
+                            <span style="color:#a15c00;">
+                                ○ Unpaid
+                            </span>
+
+                            {% endif %}
+
+                        </div>
+
+                    </div>
+
+
+                    {% if order.payment_method %}
+
+                    <div style="text-align:right;">
+
+                        <div
+                            style="
+                                font-size:12px;
+                                text-transform:uppercase;
+                                letter-spacing:.08em;
+                                opacity:.55;
+                                font-weight:700;
+                            "
+                        >
+                            Method
+                        </div>
+
+                        <div
+                            style="
+                                margin-top:4px;
+                                font-weight:600;
+                            "
+                        >
+                            {{ order.payment_method }}
+                        </div>
+
+                    </div>
+
+                    {% endif %}
+
+                </div>
+
+
+                <!-- ==================================================
+                     PAYMENT TOKEN / TRANSACTION INFO
+                =================================================== -->
+
+                {% if order.payment_transaction_id %}
+
+                <div
+                    style="
+                        margin-bottom:18px;
+                        padding:10px 12px;
+                        border-radius:10px;
+                        background:rgba(0,0,0,.035);
+                        font-size:13px;
+                    "
+                >
+
+                    Transaction:
+
+                    <strong>
+                        {{ order.payment_transaction_id }}
+                    </strong>
+
+                </div>
+
+                {% endif %}
+
+
+                <!-- ==================================================
+                     PAID TIMESTAMP
+                =================================================== -->
+
+                {% if order.paid_at %}
+
+                <div
+                    style="
+                        margin-bottom:18px;
+                        padding:10px 12px;
+                        border-radius:10px;
+                        background:rgba(22,128,60,.07);
+                        font-size:13px;
+                    "
+                >
+
+                    Payment received
+
+                    <strong>
+                        {{ order.paid_at.strftime(
+                            "%d %b %Y, %H:%M"
+                        ) }}
+                    </strong>
+
+                </div>
+
+                {% endif %}
+
+
+                <!-- ==================================================
+                     ITEMS
+                =================================================== -->
+
+                <div class="order-items">
+
+                    {% if order.items %}
+
+                        {% for item in order.items %}
+
+                        <div class="order-item-row">
+
+                            <div>
+
+                                <div class="item-name">
+                                    {{ item.name }}
+                                </div>
+
+                                <div class="item-meta">
+
+                                    {{ item.quantity }}
+
+                                    ×
+
+                                    {{ "{:,.0f}".format(
+                                        item.price or 0
+                                    ) }}
+
+                                    FCFA
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="item-subtotal">
+
+                                {{ "{:,.0f}".format(
+                                    item.subtotal or 0
+                                ) }}
+
+                                FCFA
+
+                            </div>
+
+                        </div>
+
+                        {% endfor %}
+
+                    {% else %}
+
+                        <div class="item-meta">
+                            No item details available for this order.
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+
+                <!-- ==================================================
+                     TOTAL + STATUS
+                =================================================== -->
+
+                <div class="order-bottom">
+
+                    <div class="order-total">
+
+                        <span>
+                            TOTAL
+                        </span>
+
+                        <strong>
+
+                            {{ "{:,.0f}".format(
+                                order.total_price or 0
+                            ) }}
+
+                            FCFA
+
+                        </strong>
+
+                    </div>
+
+
+                    <!-- STATUS UPDATE -->
+
+                    <form
+                        method="POST"
+                        action="/business/{{ business.id }}/orders/{{ order.id }}/status"
+                        class="status-form"
+                    >
+
+                        <select
+                            name="status"
+                            class="status-select"
+                        >
+
+                            <option
+                                value="Pending"
+                                {% if order.status == "Pending" %}
+                                selected
+                                {% endif %}
+                            >
+                                Pending
+                            </option>
+
+
+                            <option
+                                value="Preparing"
+                                {% if order.status == "Preparing" %}
+                                selected
+                                {% endif %}
+                            >
+                                Preparing
+                            </option>
+
+
+                            <option
+                                value="Ready"
+                                {% if order.status == "Ready" %}
+                                selected
+                                {% endif %}
+                            >
+                                Ready
+                            </option>
+
+
+                            <option
+                                value="Completed"
+                                {% if order.status == "Completed" %}
+                                selected
+                                {% endif %}
+                            >
+                                Completed
+                            </option>
+
+
+                            <option
+                                value="Cancelled"
+                                {% if order.status == "Cancelled" %}
+                                selected
+                                {% endif %}
+                            >
+                                Cancelled
+                            </option>
+
+                        </select>
+
+
+                        <button
+                            type="submit"
+                            class="status-update-btn"
+                        >
+                            Update
+                        </button>
+
+                    </form>
+
+                </div>
+
+
+                <!-- ==================================================
+                     PAYMENT ACTION
+                =================================================== -->
+
+                {% if payment_status|lower != "paid"
+                      and order.status != "Cancelled" %}
+
+                <div
+                    style="
+                        margin-top:16px;
+                        padding-top:16px;
+                        border-top:1px solid rgba(0,0,0,.06);
+                    "
+                >
+
+                    <div
+                        style="
+                            display:flex;
+                            justify-content:space-between;
+                            align-items:center;
+                            gap:15px;
+                            flex-wrap:wrap;
+                        "
+                    >
+
+                        <div>
+
+                            <strong>
+                                Payment required
+                            </strong>
+
+                            <div
+                                style="
+                                    font-size:13px;
+                                    opacity:.65;
+                                    margin-top:3px;
+                                "
+                            >
+                                Create a secure PayDunya payment
+                                request for this order.
+                            </div>
+
+                        </div>
+
+
+                        <!-- ==================================================
+                             PAYDUNYA BUTTON
+                        =================================================== -->
+
+                        <a
+                            href="/business/{{ business.id }}/orders/{{ order.id }}/paydunya"
+                            class="status-update-btn"
+                            style="
+                                text-decoration:none;
+                                display:inline-flex;
+                                align-items:center;
+                                justify-content:center;
+                                cursor:pointer;
+                                gap:7px;
+                            "
+                        >
+
+                            <span>
+                                ₣
+                            </span>
+
+                            Pay with PayDunya
+
+                        </a>
+
+                    </div>
+
+                </div>
+
+
+                {% elif payment_status|lower == "paid" %}
+
+                <!-- ==================================================
+                     PAYMENT CONFIRMED
+                =================================================== -->
+
+                <div
+                    style="
+                        margin-top:16px;
+                        padding-top:16px;
+                        border-top:1px solid rgba(0,0,0,.06);
+                        color:#16803c;
+                        font-size:14px;
+                        font-weight:600;
+                    "
+                >
+
+                    ✓ Payment confirmed — included in revenue
+
+                </div>
+
+
+                {% elif order.status == "Cancelled" %}
+
+                <!-- ==================================================
+                     CANCELLED ORDER
+                =================================================== -->
+
+                <div
+                    style="
+                        margin-top:16px;
+                        padding-top:16px;
+                        border-top:1px solid rgba(0,0,0,.06);
+                        color:#b42318;
+                        font-size:14px;
+                        font-weight:600;
+                    "
+                >
+
+                    Order cancelled — payment cannot be started.
+
+                </div>
+
+                {% endif %}
+
+
+            </article>
+
+            {% endfor %}
+
+        </div>
+
+
+        {% else %}
+
+        <!-- ==========================================================
+             EMPTY STATE
+        =========================================================== -->
+
+        <div class="empty-orders">
+
+            <div class="empty-orders-icon">
+                🛒
+            </div>
+
+            <h3>
+                No orders yet
+            </h3>
+
+            <p>
+                Orders created by your AI assistant will appear here.
+            </p>
+
+        </div>
+
+        {% endif %}
+
+
+        <!-- ==========================================================
+             BACK
+        =========================================================== -->
+
+        <div class="mt-4">
+
+            <a
+                href="/business/{{ business.id }}"
+                class="btn btn-light"
+            >
+                ← Dashboard
+            </a>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
+```

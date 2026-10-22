@@ -1,0 +1,810 @@
+{% extends "base.html" %}
+
+{% block title %}
+{{ business.name }} • Botify
+{% endblock %}
+
+{% block content %}
+
+
+<div class="container-fluid">
+
+    <div class="business-dashboard motion-page">
+
+        <!-- HEADER -->
+
+        <div class="dashboard-top">
+
+            <div>
+
+                <span class="status-badge">
+                    <span class="status-dot"></span>
+                    Business Online
+                </span>
+
+                <h1 class="dashboard-title">
+                    {{ business.name }}
+                </h1>
+
+                <p class="dashboard-subtitle">
+                    {{ business.business_type }}
+                </p>
+
+                <div class="dashboard-location">
+                    📍 {{ business.address or "Address not set" }}
+                    &nbsp;&nbsp;
+                    📞 {{ business.phone or "Phone not set" }}
+                </div>
+
+            </div>
+
+            <div class="dashboard-actions">
+
+                <a
+                    href="/business/{{ business.id }}/ai"
+                    class="dashboard-action"
+                >
+                    🤖 AI Assistant
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/settings"
+                    class="dashboard-action"
+                >
+                    ⚙️ Settings
+                </a>
+
+                <a
+                    href="/business/{{ business.id }}/ai-order"
+                    class="dashboard-action dashboard-action-primary"
+                >
+                    ✨ AI Order
+                </a>
+
+            </div>
+
+        </div>
+
+        <!-- KPI CARDS -->
+
+        <div class="analytics-grid">
+
+            <div class="analytics-card float-card">
+
+                <div class="analytics-label">
+                    Revenue
+                </div>
+
+                <div class="analytics-value">
+                    {{ "{:,.0f}".format(total_revenue) }}
+                </div>
+
+                <div class="analytics-meta">
+                    FCFA • excluding cancelled orders
+                </div>
+
+            </div>
+
+            <div class="analytics-card float-card">
+
+                <div class="analytics-label">
+                    Total Orders
+                </div>
+
+                <div class="analytics-value">
+                    {{ total_orders }}
+                </div>
+
+                <div class="analytics-meta">
+                    {{ active_orders }} active
+                </div>
+
+            </div>
+
+            <div class="analytics-card float-card">
+
+                <div class="analytics-label">
+                    Customers
+                </div>
+
+                <div class="analytics-value">
+                    {{ total_customers }}
+                </div>
+
+                <div class="analytics-meta">
+                    Registered customers
+                </div>
+
+            </div>
+
+            <div class="analytics-card float-card">
+
+                <div class="analytics-label">
+                    Average Order
+                </div>
+
+                <div class="analytics-value">
+                    {{ "{:,.0f}".format(average_order_value) }}
+                </div>
+
+                <div class="analytics-meta">
+                    FCFA per order
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- REVENUE + STATUS -->
+
+        <div class="dashboard-grid">
+
+            <!-- REVENUE CHART -->
+
+            <div class="dashboard-card flip-card">
+
+                <div class="card-heading">
+
+                    <h2>
+                        Revenue
+                    </h2>
+
+                    <span>
+                        Last 7 days
+                    </span>
+
+                </div>
+
+                <div class="chart-wrap">
+
+                    <svg
+                        class="revenue-chart"
+                        viewBox="0 0 700 270"
+                        preserveAspectRatio="none"
+                    >
+
+                        <defs>
+
+                            <linearGradient
+                                id="revenueFill"
+                                x1="0"
+                                x2="0"
+                                y1="0"
+                                y2="1"
+                            >
+
+                                <stop
+                                    offset="0%"
+                                    stop-color="#3b82f6"
+                                    stop-opacity=".22"
+                                />
+
+                                <stop
+                                    offset="100%"
+                                    stop-color="#3b82f6"
+                                    stop-opacity="0"
+                                />
+
+                            </linearGradient>
+
+                        </defs>
+
+                        <line
+                            class="chart-grid-line"
+                            x1="0"
+                            y1="50"
+                            x2="700"
+                            y2="50"
+                        />
+
+                        <line
+                            class="chart-grid-line"
+                            x1="0"
+                            y1="115"
+                            x2="700"
+                            y2="115"
+                        />
+
+                        <line
+                            class="chart-grid-line"
+                            x1="0"
+                            y1="180"
+                            x2="700"
+                            y2="180"
+                        />
+
+                        {% set max_revenue = revenue_chart | map(attribute='revenue') | max %}
+
+                        {% if max_revenue == 0 %}
+                            {% set max_revenue = 1 %}
+                        {% endif %}
+
+                        {% set points = namespace(value="") %}
+
+                        {% for day in revenue_chart %}
+
+                            {% set x = (loop.index0 * 110) + 30 %}
+
+                            {% set y = 220 - ((day.revenue / max_revenue) * 170) %}
+
+                            {% if loop.first %}
+
+                                {% set points.value = x ~ "," ~ y %}
+
+                            {% else %}
+
+                                {% set points.value = points.value ~ " " ~ x ~ "," ~ y %}
+
+                            {% endif %}
+
+                        {% endfor %}
+
+                        <polyline
+                            class="chart-area"
+                            points="{{ points.value }} 690,220 30,220"
+                        />
+
+                        <polyline
+                            class="chart-line"
+                            points="{{ points.value }}"
+                        />
+
+                        {% for day in revenue_chart %}
+
+                            {% set x = (loop.index0 * 110) + 30 %}
+
+                            {% set y = 220 - ((day.revenue / max_revenue) * 170) %}
+
+                            <circle
+                                class="chart-point"
+                                cx="{{ x }}"
+                                cy="{{ y }}"
+                                r="5"
+                            />
+
+                            <text
+                                class="chart-label"
+                                x="{{ x }}"
+                                y="248"
+                                text-anchor="middle"
+                            >
+                                {{ day.date }}
+                            </text>
+
+                        {% endfor %}
+
+                    </svg>
+
+                </div>
+
+            </div>
+
+            <!-- ORDER STATUS -->
+
+            <div class="dashboard-card flip-card">
+
+                <div class="card-heading">
+
+                    <h2>
+                        Order Status
+                    </h2>
+
+                    <span>
+                        {{ total_orders }} total
+                    </span>
+
+                </div>
+
+                <div class="status-list">
+
+                    <div class="status-row">
+
+                        <div class="status-left">
+
+                            <span class="status-color status-pending"></span>
+
+                            <span class="status-label">
+                                Pending
+                            </span>
+
+                        </div>
+
+                        <span class="status-number">
+                            {{ order_status["Pending"] }}
+                        </span>
+
+                    </div>
+
+                    <div class="status-row">
+
+                        <div class="status-left">
+
+                            <span class="status-color status-preparing"></span>
+
+                            <span class="status-label">
+                                Preparing
+                            </span>
+
+                        </div>
+
+                        <span class="status-number">
+                            {{ order_status["Preparing"] }}
+                        </span>
+
+                    </div>
+
+                    <div class="status-row">
+
+                        <div class="status-left">
+
+                            <span class="status-color status-ready"></span>
+
+                            <span class="status-label">
+                                Ready
+                            </span>
+
+                        </div>
+
+                        <span class="status-number">
+                            {{ order_status["Ready"] }}
+                        </span>
+
+                    </div>
+
+                    <div class="status-row">
+
+                        <div class="status-left">
+
+                            <span class="status-color status-completed"></span>
+
+                            <span class="status-label">
+                                Completed
+                            </span>
+
+                        </div>
+
+                        <span class="status-number">
+                            {{ order_status["Completed"] }}
+                        </span>
+
+                    </div>
+
+                    <div class="status-row">
+
+                        <div class="status-left">
+
+                            <span class="status-color status-cancelled"></span>
+
+                            <span class="status-label">
+                                Cancelled
+                            </span>
+
+                        </div>
+
+                        <span class="status-number">
+                            {{ order_status["Cancelled"] }}
+                        </span>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- LOWER CARDS -->
+
+        <div class="dashboard-lower">
+
+            <!-- TOP ITEMS -->
+
+            <div class="dashboard-card flip-card">
+
+                <div class="card-heading">
+
+                    <h2>
+                        Top Selling Items
+                    </h2>
+
+                    <span>
+                        By quantity
+                    </span>
+
+                </div>
+
+                {% if top_items %}
+
+                <div class="product-list">
+
+                    {% for item in top_items %}
+
+                    <div class="product-row">
+
+                        <div>
+
+                            <div class="product-name">
+                                {{ item["name"] }}
+                            </div>
+
+                            <div class="product-quantity">
+                                {{ item["quantity"] }} sold
+                            </div>
+
+                        </div>
+
+                        <div class="product-revenue">
+
+                            {{ "{:,.0f}".format(item["revenue"]) }}
+                            FCFA
+
+                        </div>
+
+                    </div>
+
+                    {% endfor %}
+
+                </div>
+
+                {% else %}
+
+                <div class="empty-state">
+                    No sales data yet.
+                </div>
+
+                {% endif %}
+
+            </div>
+
+            <!-- RECENT ORDERS -->
+
+            <div class="dashboard-card flip-card">
+
+                <div class="card-heading">
+
+                    <h2>
+                        Recent Orders
+                    </h2>
+
+                    <a
+                        href="/business/{{ business.id }}/orders"
+                        style="font-size:10px;color:#2563eb;font-weight:800;text-decoration:none;"
+                    >
+                        View all →
+                    </a>
+
+                </div>
+
+                {% if recent_orders %}
+
+                {% for order in recent_orders %}
+
+                <div class="recent-order">
+
+                    <div class="order-info">
+
+                        <strong>
+                            Order #{{ order.id }}
+                        </strong>
+
+                        <span>
+                            {{ order.customer_name }}
+                        </span>
+
+                    </div>
+
+                    <div class="order-side">
+
+                        <strong>
+                            {{ "{:,.0f}".format(order.total_price) }}
+                            FCFA
+                        </strong>
+
+                        <span>
+                            {{ order.status }}
+                        </span>
+
+                    </div>
+
+                </div>
+
+                {% endfor %}
+
+                {% else %}
+
+                <div class="empty-state">
+                    No orders yet.
+                </div>
+
+                {% endif %}
+
+            </div>
+
+        </div>
+
+        <!-- QUICK ACTIONS -->
+
+        <div class="quick-title">
+            Quick Actions
+        </div>
+
+        <div class="quick-actions">
+
+            <a
+                href="/business/{{ business.id }}/menu/create"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    🍔
+                </div>
+
+                <div class="quick-card-title">
+                    Add Menu
+                </div>
+
+                <div class="quick-card-text">
+                    Add a product
+                </div>
+            </a>
+
+            <a
+                href="/business/{{ business.id }}/orders"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    📦
+                </div>
+
+                <div class="quick-card-title">
+                    Orders
+                </div>
+
+                <div class="quick-card-text">
+                    Manage orders
+                </div>
+            </a>
+
+            <a
+                href="/business/{{ business.id }}/customers"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    👥
+                </div>
+
+                <div class="quick-card-title">
+                    Customers
+                </div>
+
+                <div class="quick-card-text">
+                    Customer CRM
+                </div>
+            </a>
+
+            <a
+                href="/business/{{ business.id }}/settings"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    ⚙️
+                </div>
+
+                <div class="quick-card-title">
+                    Settings
+                </div>
+
+                <div class="quick-card-text">
+                    Manage business
+                </div>
+            </a>
+
+            <a
+                href="/business/{{ business.id }}/ai"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    🤖
+                </div>
+
+                <div class="quick-card-title">
+                    AI Assistant
+                </div>
+
+                <div class="quick-card-text">
+                    Test AI
+                </div>
+            </a>
+
+            <a
+                href="/business/{{ business.id }}/ai-order"
+                class="quick-card"
+            >
+                <div class="quick-card-icon">
+                    ✨
+                </div>
+
+                <div class="quick-card-title">
+                    AI Orders
+                </div>
+
+                <div class="quick-card-text">
+                    Create an order
+                </div>
+            </a>
+
+        </div>
+
+        <!-- MENU -->
+
+        <div class="dashboard-card menu-section">
+
+            <div class="card-heading">
+
+                <h2>
+                    Menu
+                </h2>
+
+                <a
+                    href="/business/{{ business.id }}/menu/create"
+                    class="dashboard-action dashboard-action-primary"
+                >
+                    + Add Menu Item
+                </a>
+
+            </div>
+
+            {% if menu_items %}
+
+            <div style="overflow-x:auto;">
+
+                <table class="menu-table">
+
+                    <thead>
+
+                        <tr>
+
+                            <th>
+                                ITEM
+                            </th>
+
+                            <th>
+                                CATEGORY
+                            </th>
+
+                            <th>
+                                PRICE
+                            </th>
+
+                            <th>
+                                STATUS
+                            </th>
+
+                            <th>
+                                ACTIONS
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        {% for item in menu_items %}
+
+                        <tr>
+
+                            <td>
+
+                                <div class="menu-name">
+                                    {{ item.name }}
+                                </div>
+
+                                <div class="menu-description">
+                                    {{ item.description }}
+                                </div>
+
+                            </td>
+
+                            <td>
+                                {{ item.category }}
+                            </td>
+
+                            <td>
+                                {{ "{:,.0f}".format(item.price) }}
+                                FCFA
+                            </td>
+
+                            <td>
+
+                                {% if item.available %}
+
+                                <span class="menu-status menu-available">
+                                    Available
+                                </span>
+
+                                {% else %}
+
+                                <span class="menu-status menu-unavailable">
+                                    Unavailable
+                                </span>
+
+                                {% endif %}
+
+                            </td>
+
+                            <td>
+
+                                <a
+                                    href="/menu/{{ item.id }}/edit"
+                                    class="dashboard-action"
+                                    style="margin-right:5px;"
+                                >
+                                    Edit
+                                </a>
+
+                                <a
+                                    href="/menu/{{ item.id }}/delete"
+                                    class="dashboard-action"
+                                    onclick="return confirm('Delete this menu item?')"
+                                >
+                                    Delete
+                                </a>
+
+                            </td>
+
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% else %}
+
+            <div class="empty-state">
+
+                <div style="font-size:38px;">
+                    🍽️
+                </div>
+
+                <div style="margin-top:8px;font-weight:800;color:#111827;">
+                    No menu items yet
+                </div>
+
+                <div style="margin-top:5px;">
+                    Add your first menu item to start taking orders.
+                </div>
+
+                <a
+                    href="/business/{{ business.id }}/menu/create"
+                    class="dashboard-action dashboard-action-primary"
+                    style="margin-top:14px;"
+                >
+                    Add First Item
+                </a>
+
+            </div>
+
+            {% endif %}
+
+        </div>
+
+        <div style="margin-top:22px;">
+
+            <a
+                href="/dashboard"
+                class="dashboard-action"
+            >
+                ← Back to Businesses
+            </a>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}

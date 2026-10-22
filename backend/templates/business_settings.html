@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Business Settings • Botify{% endblock %}
+
+{% block content %}
+<section class="creation-page">
+    <div class="creation-shell auth-wide">
+        <div class="creation-hero glass-deep shadow-float">
+            <span class="eyebrow-pill centered">
+                <span class="eyebrow-dot sky"></span>
+                Business settings
+            </span>
+            <h1>Keep your business workspace accurate.</h1>
+            <p>Update the information customers see and the AI assistant uses across your experience.</p>
+        </div>
+
+        <div class="form-panel glass shadow-soft">
+            <div class="form-panel-head">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot mint"></span>
+                        Business information
+                    </span>
+                    <h2>{{ business.name }}</h2>
+                </div>
+                <a href="/business/{{ business.id }}" class="btn-glass">← Dashboard</a>
+            </div>
+
+            <form method="POST" class="premium-form">
+                <div class="form-grid-2">
+                    <div class="field-group field-floating">
+                        <input id="name" type="text" name="name" placeholder=" " value="{{ business.name }}" required>
+                        <label for="name">Business name</label>
+                    </div>
+                    <div class="field-group field-floating">
+                        <input id="business_type" type="text" name="business_type" placeholder=" " value="{{ business.business_type }}" required>
+                        <label for="business_type">Business type</label>
+                    </div>
+                </div>
+
+                <div class="field-group field-floating">
+                    <textarea id="address" name="address" placeholder=" " rows="4">{{ business.address or "" }}</textarea>
+                    <label for="address">Address</label>
+                </div>
+
+                <div class="field-group field-floating">
+                    <input id="phone" type="text" name="phone" placeholder=" " value="{{ business.phone or '' }}">
+                    <label for="phone">Business phone</label>
+                </div>
+
+                <div class="field-group field-floating">
+                    <textarea id="opening_hours" name="opening_hours" placeholder=" " rows="5">{{ business.opening_hours or "" }}</textarea>
+                    <label for="opening_hours">Opening hours</label>
+                </div>
+
+                <div class="field-group field-floating">
+                    <textarea id="delivery_policy" name="delivery_policy" placeholder=" " rows="5">{{ business.delivery_policy or "" }}</textarea>
+                    <label for="delivery_policy">Delivery policy</label>
+                </div>
+
+                <div class="form-actions">
+                    <a href="/business/{{ business.id }}" class="btn-glass">Cancel</a>
+                    <button type="submit" class="btn-dark magnetic-target">
+                        <span>Save settings</span><b>↗</b>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</section>
+{% endblock %}

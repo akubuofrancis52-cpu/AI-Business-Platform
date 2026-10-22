@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        {% block title %}Botify AI{% endblock %}
+    </title>
+
+    <meta
+        name="description"
+        content="Botify AI Business Platform"
+    >
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet"
+    >
+
+    <!-- MAIN APPLICATION CSS -->
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='css/style.css') }}"
+    >
+
+    {% block extra_css %}{% endblock %}
+
+</head>
+
+<body class="app-body">
+
+    <!-- =========================
+         BACKGROUND
+    ========================== -->
+
+    <div class="background" aria-hidden="true">
+
+        <div class="floating-circle circle-one"></div>
+
+        <div class="floating-circle circle-two"></div>
+
+        <div class="floating-circle circle-three"></div>
+
+        <div class="aurora aurora-one"></div>
+
+        <div class="aurora aurora-two"></div>
+
+    </div>
+
+
+    <!-- =========================
+         NAVBAR
+    ========================== -->
+
+    <header class="app-header">
+
+        <nav class="app-nav">
+
+            <a
+                href="{{ url_for('home') }}"
+                class="brand-lockup"
+            >
+
+                <div class="brand-mark">
+                    B
+                </div>
+
+                <div class="brand-copy">
+
+                    <strong>
+                        botify
+                    </strong>
+
+                    <small>
+                        AI BUSINESS PLATFORM
+                    </small>
+
+                </div>
+
+            </a>
+
+
+            <div class="nav-actions">
+
+                {% if session.get("user_id") %}
+
+                    <a
+                        href="{{ url_for('dashboard') }}"
+                        class="nav-pill"
+                    >
+                        Dashboard
+                    </a>
+
+                    <a
+                        href="{{ url_for('logout') }}"
+                        class="nav-pill nav-pill-dark"
+                    >
+                        Logout
+                    </a>
+
+                {% else %}
+
+                    {% if request.endpoint != "login" %}
+
+                    <a
+                        href="{{ url_for('login') }}"
+                        class="nav-pill nav-pill-ghost"
+                    >
+                        Login
+                    </a>
+
+                    {% endif %}
+
+                    {% if request.endpoint != "register" %}
+
+                    <a
+                        href="{{ url_for('register') }}"
+                        class="nav-pill nav-pill-dark"
+                    >
+                        Get Started
+                    </a>
+
+                    {% endif %}
+
+                {% endif %}
+
+            </div>
+
+        </nav>
+
+    </header>
+
+
+    <!-- =========================
+         PAGE CONTENT
+    ========================== -->
+
+    <main class="page-content">
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% if messages %}
+
+            <div class="flash-container">
+
+                {% for category, message in messages %}
+
+                <div
+                    class="flash-message {{ category }}"
+                >
+                    {{ message }}
+                </div>
+
+                {% endfor %}
+
+            </div>
+
+            {% endif %}
+
+        {% endwith %}
+
+
+        {% block content %}{% endblock %}
+
+    </main>
+
+
+    <!-- =========================
+         PAGE LOADER
+    ========================== -->
+
+    <div
+        id="page-loader"
+        class="page-loader"
+        aria-hidden="true"
+    >
+
+        <div class="loader-box">
+
+            <div class="loader-logo">
+                B
+            </div>
+
+            <div class="loader-name">
+                botify
+            </div>
+
+            <div class="loader-bar">
+                <span></span>
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =========================
+         GLOBAL JAVASCRIPT
+    ========================== -->
+
+    <script>
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            function () {
+
+                document.body.classList.add("loaded");
+
+                const loader =
+                    document.getElementById("page-loader");
+
+                if (loader) {
+
+                    setTimeout(
+                        function () {
+
+                            loader.classList.add("hidden");
+
+                        },
+                        350
+                    );
+
+                }
+
+            }
+        );
+
+
+        /*
+         * Button click animation
+         */
+
+        document.addEventListener(
+            "click",
+            function (event) {
+
+                const target =
+                    event.target.closest(
+                        "button, .btn, .nav-pill"
+                    );
+
+                if (!target) {
+                    return;
+                }
+
+                const ripple =
+                    document.createElement("span");
+
+                ripple.className =
+                    "click-ripple";
+
+                const rect =
+                    target.getBoundingClientRect();
+
+                ripple.style.left =
+                    (event.clientX - rect.left) + "px";
+
+                ripple.style.top =
+                    (event.clientY - rect.top) + "px";
+
+                target.appendChild(ripple);
+
+                setTimeout(
+                    function () {
+
+                        ripple.remove();
+
+                    },
+                    650
+                );
+
+            }
+        );
+
+
+        /*
+         * Prevent double-submit
+         */
+
+        document.addEventListener(
+            "submit",
+            function (event) {
+
+                const form = event.target;
+
+                if (!form.matches("form")) {
+                    return;
+                }
+
+                const submitButton =
+                    form.querySelector(
+                        'button[type="submit"]'
+                    );
+
+                if (!submitButton) {
+                    return;
+                }
+
+                setTimeout(
+                    function () {
+
+                        submitButton.disabled = true;
+
+                        submitButton.dataset.originalText =
+                            submitButton.innerHTML;
+
+                        submitButton.innerHTML =
+                            "Processing...";
+
+                    },
+                    10
+                );
+
+            }
+        );
+
+    </script>
+
+
+    {% block scripts %}{% endblock %}
+
+</body>
+</html>

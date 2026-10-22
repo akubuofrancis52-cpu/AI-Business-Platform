@@ -1,0 +1,129 @@
+.card,
+.business-card,
+.stat-card,
+.activity-feed,
+.ai-widget,
+.action-card {
+    border: 1px solid rgba(255,255,255,.72);
+    box-shadow: var(--shadow-soft);
+}
+
+.card,
+.business-card,
+.stat-card,
+.action-card {
+    background: rgba(255,255,255,.55);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    border-radius: 26px;
+}
+
+.business-card,
+.stat-card,
+.action-card {
+    transition: var(--transition);
+}
+
+.business-card:hover,
+.stat-card:hover,
+.action-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--shadow-float);
+}
+
+.business-card {
+    position: relative;
+    padding: 28px;
+    overflow: hidden;
+}
+
+.business-card::before {
+    content: "";
+    position: absolute;
+    width: 190px;
+    height: 190px;
+    top: -100px;
+    right: -80px;
+    border-radius: 50%;
+    background: rgba(207,227,255,.45);
+    filter: blur(10px);
+}
+
+.business-icon {
+    width: 58px;
+    height: 58px;
+    display: grid;
+    place-items: center;
+    border-radius: 18px;
+    background: linear-gradient(145deg, rgba(207,227,255,.82), rgba(255,255,255,.62));
+    color: var(--sky-strong);
+    font-size: 1.4rem;
+    margin-bottom: 18px;
+    border: 1px solid rgba(255,255,255,.8);
+}
+
+.action-card {
+    padding: 25px 20px;
+    text-align: center;
+}
+
+.action-card i {
+    display: block;
+    margin-bottom: 13px;
+    color: var(--sky-strong);
+    font-size: 1.7rem;
+}
+
+.status-badge,
+.status-badge.success {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: var(--pill);
+    background: rgba(211,245,227,.72);
+    color: #287c58;
+    font-size: 12px;
+    font-weight: 750;
+    border: 1px solid rgba(255,255,255,.75);
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mint-strong);
+    box-shadow: 0 0 0 4px rgba(63,174,122,.13);
+}
+
+.kpi {
+    font-size: clamp(2rem, 4vw, 3rem);
+    font-weight: 900;
+    letter-spacing: -.055em;
+    color: var(--ink);
+}
+
+.kpi-label {
+    color: var(--slate2);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.ai-widget {
+    position: relative;
+    overflow: hidden;
+    padding: 30px;
+    border-radius: 28px;
+    background: linear-gradient(150deg, #15161b, #2b2d37);
+    color: white;
+}
+
+.ai-widget h1,
+.ai-widget h2,
+.ai-widget h3 {
+    color: white;
+}
+
+.ai-widget p {
+    color: rgba(255,255,255,.65);
+}
