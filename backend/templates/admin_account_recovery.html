@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Account recovery • Botify{% endblock %}
+{% block content %}
+<section class="page-shell">
+  <div class="page-hero glass-deep shadow-soft">
+    <span class="eyebrow-pill"><span class="eyebrow-dot peach"></span>Admin account recovery</span>
+    <h1>Account recovery inbox</h1>
+    <p>
+      Owners who have lost access to their email address ask for help
+      here. Verify identity out-of-band before acting, and record what
+      you verified: the note is required.
+    </p>
+  </div>
+
+  <div class="support-filter glass shadow-soft">
+    <a class="{% if not current_status %}active{% endif %}" href="{{ url_for('admin_account_recovery') }}">All</a>
+    <a class="{% if current_status == 'open' %}active{% endif %}" href="{{ url_for('admin_account_recovery', status='open') }}">Open</a>
+    <a class="{% if current_status == 'resolved' %}active{% endif %}" href="{{ url_for('admin_account_recovery', status='resolved') }}">Resolved</a>
+    <a class="{% if current_status == 'declined' %}active{% endif %}" href="{{ url_for('admin_account_recovery', status='declined') }}">Declined</a>
+  </div>
+
+  <div class="glass-deep shadow-soft support-ticket-list">
+    {% if recovery_requests %}
+      {% for request_row in recovery_requests %}
+      <article class="support-ticket-row admin-ticket-row">
+        <div>
+          <span class="ticket-id">{{ request_row.reference }}</span>
+          <h3>{{ request_row.name }}</h3>
+          <p><strong>Reach at:</strong> {{ request_row.contact_hint }}</p>
+          {% if request_row.restaurant_hint %}
+          <p><strong>Restaurant:</strong> {{ request_row.restaurant_hint }}</p>
+          {% endif %}
+          {% if request_row.details %}
+          <p>{{ request_row.details }}</p>
+          {% endif %}
+          <small>
+            Received {{ request_row.created_at.strftime('%d %b %Y, %H:%M') }}
+            {% if request_row.request_ip %} · from {{ request_row.request_ip }}{% endif %}
+            {% if request_row.status != 'open' %}
+            · {{ request_row.status | upper }} by user #{{ request_row.handled_by }}
+            {% if request_row.handled_at %} at {{ request_row.handled_at.strftime('%d %b %Y, %H:%M') }}{% endif %}
+            {% endif %}
+          </small>
+          {% if request_row.resolution_note %}
+          <p><em>Note: {{ request_row.resolution_note }}</em></p>
+          {% endif %}
+          {% if request_row.user %}
+          <p><strong>Linked account:</strong> {{ request_row.user.email }}</p>
+          {% endif %}
+        </div>
+
+        {% if request_row.status == 'open' %}
+        <form method="POST" action="{{ url_for('resolve_account_recovery_request', request_id=request_row.id) }}" class="ticket-actions recovery-actions">
+{{ hidden_csrf_field()|safe }}
+          <div class="field-group field-floating">
+            <input id="target_email-{{ request_row.id }}" type="email" name="target_email" placeholder=" " maxlength="120" required>
+            <label for="target_email-{{ request_row.id }}">Account's current email (as you found it)</label>
+          </div>
+          <div class="field-group field-floating">
+            <input id="new_email-{{ request_row.id }}" type="email" name="new_email" placeholder=" " maxlength="120" required>
+            <label for="new_email-{{ request_row.id }}">New email address</label>
+          </div>
+          <div class="field-group field-floating">
+            <textarea id="note-{{ request_row.id }}" name="note" placeholder=" " rows="2" maxlength="2000" required></textarea>
+            <label for="note-{{ request_row.id }}">What you verified (required)</label>
+          </div>
+          <div class="recovery-actions-row">
+            <button class="btn-dark" type="submit" name="action" value="apply">Apply change</button>
+            <button class="btn-glass" type="submit" name="action" value="close">Close as verified</button>
+            <button class="btn-glass" type="submit" name="action" value="decline">Decline</button>
+          </div>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state">
+        <h3>No recovery requests</h3>
+        <p>There is nothing in this filter right now.</p>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

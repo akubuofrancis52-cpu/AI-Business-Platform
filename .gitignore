@@ -4,3 +4,23 @@ __pycache__/
 instance/
 .env
 *.db
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local databases and database backups
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db-*
+
+# Local dependencies
+node_modules/
+**/node_modules/
+
+# Local environment
+.env

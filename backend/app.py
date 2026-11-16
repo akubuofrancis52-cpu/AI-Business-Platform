@@ -3,7 +3,9 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
+from urllib.parse import urlencode
 import requests
 from dotenv import load_dotenv
 
@@ -37,6 +39,7 @@ from werkzeug.security import (
 from database.db import db
 
 from models.user import User
+from models.account_recovery_request import AccountRecoveryRequest
 from models.business import Business
 from models.menu import Menu
 from models.order import Order
@@ -95,6 +98,7 @@ from services.orders.lifecycle import (
     ALL_FULFILLMENT_METHODS,
     ALL_STATUSES,
     OrderLifecycleError,
+    can_cancel,
     normalize_status,
     utcnow,
 )
@@ -115,6 +119,56 @@ from services.pickup.otp import (
     MAX_FAILED_ATTEMPTS,
     PickupVerificationError,
     verify_pickup_code,
+)
+from services.order_management.csrf import (
+    csrf_protect,
+    get_csrf_token,
+    hidden_csrf_field,
+)
+from services.auth.password_reset import (
+    NEUTRAL_REQUEST_MESSAGE,
+    RATE_LIMITED_MESSAGE,
+    BaseUrlError,
+    PasswordResetError,
+    allow_reset_attempt,
+    allow_reset_request,
+    build_reset_email,
+    build_reset_link,
+    complete_reset,
+    issue_reset_token,
+    public_base_url,
+    revoke_reset_token,
+    validate_password,
+    validate_reset_token,
+)
+from services.auth.account_recovery import (
+    CONFIRM_LINK_INVALID_MESSAGE,
+    EMAIL_CHANGE_RATE_LIMITED_MESSAGE,
+    REQUEST_ACKNOWLEDGEMENT,
+    REQUEST_RATE_LIMITED_MESSAGE,
+    EmailChangeError,
+    RecoveryResolutionError,
+    allow_email_change_attempt,
+    allow_recovery_request,
+    build_email_change_email,
+    build_email_change_link,
+    cancel_pending_email_change,
+    confirm_email_change as apply_email_change_confirmation,
+    open_recovery_requests,
+    request_email_change,
+    resolve_recovery_request,
+    submit_recovery_request,
+    validate_email_change_token,
+    validate_recovery_request_fields,
+)
+
+from services.order_management.query import (
+    MAX_PAGE_SIZE,
+    PAGE_SIZE,
+    PAYMENT_STATES,
+    OrderFilterError,
+    list_orders,
+    parse_filters,
 )
 from services.notifications.dispatcher import (
     build_message,
@@ -746,6 +800,25 @@ ADMIN_EMAIL = os.environ.get(
     "ADMIN_EMAIL",
     SUPPORT_EMAIL
 )
+
+
+# ============================================================
+# PUBLIC URL
+# ============================================================
+#
+# The trusted public origin, used to build absolute links that leave the
+# application: today that is the password reset email and nothing else.
+#
+# It is configured, never derived. Building a security-sensitive link
+# from the incoming `Host` header hands an attacker their own domain
+# inside a legitimate password reset email; `services/auth/
+# password_reset.py` refuses to build a link at all when this is unset,
+# and refuses an `http://` value in production.
+
+PUBLIC_BASE_URL = os.environ.get(
+    "PUBLIC_BASE_URL",
+    ""
+).strip().rstrip("/")
 
 
 # ============================================================
@@ -1606,26 +1679,30 @@ def process_whatsapp_audio(
 # SUPPORT EMAIL
 # ============================================================
 
-def send_support_email(
-    recipient,
-    subject,
-    body,
-    reply_to=None
-):
+def _smtp_is_configured():
+    return bool(
+        SMTP_HOST
+        and SMTP_USERNAME
+        and SMTP_PASSWORD
+    )
 
+
+def _deliver_email(msg, log_label):
     """
-    Sends support email when SMTP credentials are configured.
-    Email failure never removes an already-saved ticket.
+    Hand a prepared message to the configured SMTP server.
+
+    Returns True only when the server accepted the message. Every
+    failure - unresolvable host, refused TLS, bad credentials, a 5xx
+    rejection - is logged and reported as False. Nothing here claims a
+    delivery that did not happen, and nothing prints a credential: the
+    log records the class of failure and the label only.
     """
 
-    if (
-        not SMTP_HOST
-        or not SMTP_USERNAME
-        or not SMTP_PASSWORD
-    ):
+    if not _smtp_is_configured():
 
         app.logger.warning(
-            "Support email skipped: SMTP is not configured."
+            "%s: SMTP is not configured, nothing was sent.",
+            log_label
         )
 
         return False
@@ -1633,20 +1710,6 @@ def send_support_email(
     try:
 
         import smtplib
-
-        from email.message import EmailMessage
-
-        msg = EmailMessage()
-
-        msg["Subject"] = subject
-        msg["From"] = SMTP_USERNAME
-        msg["To"] = recipient
-
-        if reply_to:
-
-            msg["Reply-To"] = reply_to
-
-        msg.set_content(body)
 
         with smtplib.SMTP(
             SMTP_HOST,
@@ -1670,10 +1733,93 @@ def send_support_email(
     except Exception:
 
         app.logger.exception(
-            "Support email delivery failed."
+            "%s: email delivery failed.",
+            log_label
         )
 
         return False
+
+
+def send_email(
+    recipient,
+    subject,
+    text_body,
+    html_body=None,
+    reply_to=None,
+    log_label="Email"
+):
+    """
+    Send one email, as both a plain-text part and an HTML part.
+
+    The same SMTP configuration the support ticket route already uses
+    (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
+    `SMTP_USE_TLS`) - no second mail configuration is introduced.
+
+    A multipart/alternative message is built only when an HTML body is
+    supplied; a text-only caller still gets a valid single-part message.
+    The HTML part is the second part of the alternative, never the
+    first, so a client that cannot render HTML still shows the text.
+
+    Returns True only on an accepted delivery.
+    """
+
+    if not recipient:
+        return False
+
+    try:
+
+        from email.message import EmailMessage
+
+        msg = EmailMessage()
+
+        msg["Subject"] = subject
+        msg["From"] = SMTP_USERNAME
+        msg["To"] = recipient
+
+        if reply_to:
+            msg["Reply-To"] = reply_to
+
+        msg.set_content(text_body)
+
+        if html_body:
+            msg.add_alternative(
+                html_body,
+                subtype="html"
+            )
+
+    except Exception:
+
+        app.logger.exception(
+            "%s: the message could not be built.",
+            log_label
+        )
+
+        return False
+
+    return _deliver_email(msg, log_label)
+
+
+def send_support_email(
+    recipient,
+    subject,
+    body,
+    reply_to=None
+):
+
+    """
+    Sends support email when SMTP credentials are configured.
+    Email failure never removes an already-saved ticket.
+    """
+
+    return send_email(
+        recipient,
+        subject,
+        body,
+        html_body=None,
+        reply_to=reply_to,
+        log_label="Support email"
+    )
+
 
 
 # ============================================================
@@ -2736,6 +2882,961 @@ def register():
 
 
 # ============================================================
+# PASSWORD RECOVERY
+# ============================================================
+#
+# Phase 1.6A. Two unauthenticated screens, reachable from a
+# "Forgot password?" link on the login page:
+#
+#   GET  /forgot-password          ask for a reset link
+#   POST /forgot-password
+#   GET  /reset-password/<token>   choose a new password
+#   POST /reset-password/<token>
+#
+# Both POSTs are CSRF-protected unconditionally by the hook just below
+# (see AUTH_RECOVERY_CSRF_ENDPOINTS) and rate limited by
+# services/auth/password_reset.py.
+#
+# What the forgot-password response is allowed to say
+# --------------------------------------------------
+# For a handled request: exactly one thing, whether or not the address
+# is registered - the neutral confirmation, which instructs rather than
+# claims. That is the only way the form cannot be used to discover
+# which email addresses hold an account, which is the whole question
+# an attacker asks it.
+#
+# The consequence is stated plainly here because it is a real
+# limitation, not an oversight: when SMTP delivery fails for a
+# *registered* address, the user is shown the same neutral text rather
+# than an error. Telling them the mail failed would confirm the address
+# is registered. The failure is instead recorded at ERROR level in the
+# application log and the undelivered token is destroyed, so the
+# deployment is never left holding a live link nobody received. An
+# operator sees the outage; a prober learns nothing.
+#
+# When the request budget is exhausted the answer is a distinct
+# rate-limit message instead. It still reveals nothing about the
+# address: the budget is charged before any lookup, so registered and
+# unknown addresses are refused identically. Showing the neutral
+# text here as well would tell the user to check an inbox into which
+# nothing was ever attempted.
+
+#: Neutral for every handled outcome. An instruction, not a delivery
+#: claim: it promises nothing about whether an email was sent, so it
+#: stays true when SMTP or PUBLIC_BASE_URL is broken.
+RESET_REQUEST_MESSAGE = NEUTRAL_REQUEST_MESSAGE
+
+
+def _client_key():
+    """
+    The caller's network identity, for rate limiting only.
+
+    `request.remote_addr` is behind a proxy in most deployments, so it
+    is only as good as the proxy. That is acceptable for a rate limit
+    (over-counting a shared NAT is the safe direction) and it is never
+    used for authorisation or for building a URL.
+    """
+
+    return request.remote_addr or "unknown"
+
+
+def _normalize_email(value):
+    """
+    Normalise an address for account lookup.
+
+    Exactly what /login and /register do - strip, then lower - so a
+    request that logs in successfully can also recover, and a request
+    that fails to log in cannot be used to probe.
+    """
+
+    return str(value or "").strip().lower()
+
+
+@app.route(
+    "/forgot-password",
+    methods=["GET", "POST"]
+)
+def forgot_password():
+
+    if request.method == "POST":
+
+        email = _normalize_email(
+            request.form.get("email")
+        )
+
+        if not email or "@" not in email:
+
+            flash(
+                "Enter a valid email address.",
+                "error"
+            )
+
+            return render_template(
+                "forgot_password.html",
+                email=email
+            )
+
+        if not allow_reset_request(
+            _client_key(),
+            email
+        ):
+
+            # Over budget. A distinct message is safe here precisely
+            # because the budget is charged above, before any account
+            # lookup: registered and unknown addresses hit this branch
+            # at the same point, so the refusal says nothing about the
+            # address. The neutral text is wrong to show here - it
+            # would tell the user to check an inbox into which nothing
+            # was ever attempted.
+            app.logger.warning(
+                "Password reset request rate limited."
+            )
+
+            flash(
+                RATE_LIMITED_MESSAGE,
+                "error"
+            )
+
+            return redirect(
+                url_for("forgot_password")
+            )
+
+        user = User.query.filter_by(
+            email=email
+        ).first()
+
+        if user is not None:
+
+            _issue_and_deliver_reset(user)
+
+        # Same response either way. No branch above can change what is
+        # rendered, only what is logged and what is emailed.
+        flash(
+            RESET_REQUEST_MESSAGE,
+            "success"
+        )
+
+        return redirect(
+            url_for("forgot_password")
+        )
+
+    return render_template(
+        "forgot_password.html",
+        email=""
+    )
+
+
+def _issue_and_deliver_reset(user):
+    """
+    Mint a reset link for `user` and try to deliver it.
+
+    Returns True only when the mail server accepted the message. On any
+    failure the token is revoked before returning, so a link that was
+    never delivered cannot be redeemed by anyone who guesses it.
+
+    The plaintext token exists only as a local variable and inside the
+    email body. It is not logged, not flashed, and not stored.
+    """
+
+    try:
+
+        base_url = public_base_url()
+
+    except BaseUrlError as error:
+
+        app.logger.error(
+            "Password reset not attempted for user=%s: %s",
+            user.id,
+            error
+        )
+
+        return False
+
+    token = issue_reset_token(user)
+
+    try:
+
+        reset_link = build_reset_link(
+            token,
+            base_url=base_url
+        )
+
+    except BaseUrlError as error:
+
+        app.logger.error(
+            "Password reset link could not be built for "
+            "user=%s: %s",
+            user.id,
+            error
+        )
+
+        revoke_reset_token(user)
+
+        return False
+
+    subject, text_body, html_body = build_reset_email(
+        user.username,
+        reset_link,
+        support_email=SUPPORT_EMAIL
+    )
+
+    delivered = send_email(
+        user.email,
+        subject,
+        text_body,
+        html_body=html_body,
+        log_label="Password reset email"
+    )
+
+    if not delivered:
+
+        # The link never left the building. Destroy it rather than
+        # leaving a live token for an account owner who has no way to
+        # learn it exists.
+        revoke_reset_token(user)
+
+        app.logger.error(
+            "Password reset email was not delivered for user=%s; "
+            "the reset token has been revoked. Check SMTP_HOST, "
+            "SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD and "
+            "SMTP_USE_TLS.",
+            user.id
+        )
+
+        return False
+
+    app.logger.info(
+        "Password reset email delivered for user=%s "
+        "(the token and the recipient are never logged)",
+        user.id
+    )
+
+    return True
+
+
+@app.route(
+    "/reset-password/<path:token>",
+    methods=["GET", "POST"]
+)
+def reset_password(token):
+
+    # A token is validated on GET too, so an invalid link is reported
+    # before the user types a password into a form that could never
+    # work. It is NOT consumed here: opening the link must not change
+    # the password or burn the link, so validation and consumption stay
+    # separate steps.
+    try:
+
+        validate_reset_token(token)
+
+        token_valid = True
+
+    except PasswordResetError:
+
+        token_valid = False
+
+        app.logger.info(
+            "A password reset link was refused (invalid, expired, "
+            "already used, or wrong purpose)."
+        )
+
+    if request.method == "POST":
+
+        # Charged per submission only, never per page view: mail
+        # clients and security scanners prefetch links in a GET, and
+        # spending the budget on those would lock out the real owner
+        # before they typed anything.
+        if not allow_reset_attempt(_client_key()):
+
+            app.logger.warning(
+                "Password reset submission rate limited."
+            )
+
+            flash(
+                "Too many attempts. Please wait a few minutes and "
+                "request a new reset link.",
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=token_valid
+            )
+
+        password = request.form.get(
+            "password",
+            ""
+        )
+
+        confirmation = request.form.get(
+            "confirm_password",
+            ""
+        )
+
+        if not token_valid:
+
+            flash(
+                "This reset link is invalid or has expired. "
+                "Please request a new one.",
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=False
+            )
+
+        problem = validate_password(
+            password,
+            confirmation
+        )
+
+        if problem is not None:
+
+            flash(
+                problem,
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=True
+            )
+
+        try:
+
+            complete_reset(
+                token,
+                password,
+                confirmation
+            )
+
+        except PasswordResetError:
+
+            flash(
+                "This reset link is invalid or has expired. "
+                "Please request a new one.",
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=False
+            )
+
+        except ValueError as error:
+
+            # validate_password() ran above and passed; a policy
+            # failure here means the two calls disagreed, which is a
+            # bug rather than user error. Nothing was committed.
+            db.session.rollback()
+
+            app.logger.error(
+                "Password reset refused after policy validation: %s",
+                error
+            )
+
+            flash(
+                "Choose a different password and try again.",
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=True
+            )
+
+        except Exception:
+
+            db.session.rollback()
+
+            app.logger.exception(
+                "Password reset failed for a validated token."
+            )
+
+            flash(
+                "We couldn't update your password. "
+                "Please try again.",
+                "error"
+            )
+
+            return render_template(
+                "reset_password.html",
+                token=token,
+                token_valid=True
+            )
+
+        # No session is opened. Recovery returns the user to the login
+        # page like any other visitor; the new password is proved by
+        # signing in with it.
+        flash(
+            "Your password has been updated. Please sign in.",
+            "success"
+        )
+
+        return redirect(
+            url_for("login")
+        )
+
+    return render_template(
+        "reset_password.html",
+        token=token,
+        token_valid=token_valid
+    )
+
+
+# ============================================================
+# ACCOUNT RECOVERY — FORGOTTEN EMAIL (Phase 1.6B)
+# ============================================================
+#
+# Two flows, split by what this application can actually verify:
+#
+#   GET  /forgot-email                        record a manual request
+#   POST /forgot-email
+#   GET  /account/email                       change *your own* address
+#   POST /account/email                           (signed in + password)
+#   GET  /account/email/confirm/<token>       confirm the new address
+#   POST /account/email/confirm/<token>
+#   GET  /admin/account-recovery              staff inbox
+#   POST /admin/account-recovery/<id>/resolve staff action, noted
+#
+# There is no verified phone number, no backup address, no second
+# factor and no external identity provider in this application, so an
+# owner who has lost the address AND the password has no self-service
+# channel left to prove anything with. The public form therefore does
+# not pretend otherwise: it records an auditable request with no
+# lookup of any kind, and a staff member verifies identity out-of-band
+# (only the ADMIN_EMAIL account can reach the staff routes) before any
+# account is touched — with a note saying what was verified, required
+# by the service, not by the template.
+#
+# /account/email is the safe self-service half: session + current
+# password, then a confirmation link delivered to the NEW address so
+# control of that address is proven too. The account keeps signing in
+# with the old address until that link is opened.
+#
+# Both anonymous POSTs are CSRF-protected unconditionally by the hook
+# below and rate limited in the service.
+
+@app.route(
+    "/forgot-email",
+    methods=["GET", "POST"]
+)
+def forgot_email():
+
+    if request.method == "POST":
+
+        values = {
+            "name": request.form.get("name"),
+            "contact_hint": request.form.get("contact_hint"),
+            "restaurant_hint": request.form.get("restaurant_hint"),
+            "details": request.form.get("details"),
+        }
+
+        # Field rules first — a malformed submission is answered on
+        # its merits and costs nobody's budget, exactly like
+        # /forgot-password's address check.
+        try:
+
+            validate_recovery_request_fields(**values)
+
+        except ValueError as exc:
+
+            flash(str(exc), "error")
+
+            return render_template(
+                "forgot_email.html",
+                values=values
+            )
+
+        # Then the budget, before the write.
+        if not allow_recovery_request(_client_key()):
+
+            app.logger.warning(
+                "Account recovery request rate limited."
+            )
+
+            flash(
+                REQUEST_RATE_LIMITED_MESSAGE,
+                "error"
+            )
+
+            return redirect(
+                url_for("forgot_email")
+            )
+
+        try:
+
+            row = submit_recovery_request(
+                request_ip=_client_key(),
+                **values
+            )
+
+        except ValueError as exc:
+
+            db.session.rollback()
+
+            flash(str(exc), "error")
+
+            return render_template(
+                "forgot_email.html",
+                values=values
+            )
+
+        except Exception:
+
+            db.session.rollback()
+
+            app.logger.exception(
+                "Account recovery request could not be recorded."
+            )
+
+            flash(
+                "We couldn't record your request. Please try again.",
+                "error"
+            )
+
+            return render_template(
+                "forgot_email.html",
+                values=values
+            )
+
+        # The acknowledgement says only what this requester just did
+        # and just gave us; it is issued for every accepted submission
+        # and therefore confirms nothing about any account.
+        flash(
+            REQUEST_ACKNOWLEDGEMENT.format(
+                reference=row.reference
+            ),
+            "success"
+        )
+
+        return redirect(
+            url_for("forgot_email")
+        )
+
+    return render_template(
+        "forgot_email.html",
+        values={}
+    )
+
+
+@app.route(
+    "/account/email",
+    methods=["GET", "POST"]
+)
+def account_email():
+
+    if "user_id" not in session:
+
+        return redirect(
+            url_for("login")
+        )
+
+    user = db.session.get(
+        User,
+        session["user_id"]
+    )
+
+    if user is None:
+
+        session.clear()
+
+        return redirect(
+            url_for("login")
+        )
+
+    if request.method == "POST":
+
+        # Abandoning a staged change must be possible without
+        # completing it, and it must move nothing.
+        if request.form.get("cancel") == "1":
+
+            cancel_pending_email_change(user)
+
+            flash(
+                "The pending email change was cancelled. "
+                "Your address has not changed.",
+                "success"
+            )
+
+            return redirect(
+                url_for("account_email")
+            )
+
+        if not allow_email_change_attempt(
+            _client_key(),
+            user.id
+        ):
+
+            app.logger.warning(
+                "Email change request rate limited for user=%s",
+                user.id,
+            )
+
+            flash(
+                EMAIL_CHANGE_RATE_LIMITED_MESSAGE,
+                "error"
+            )
+
+            return redirect(
+                url_for("account_email")
+            )
+
+        try:
+
+            token, new_email = request_email_change(
+                user,
+                request.form.get("new_email"),
+                request.form.get("current_password"),
+            )
+
+        except EmailChangeError as exc:
+
+            flash(str(exc), "error")
+
+            return render_template(
+                "account_email.html",
+                user=user
+            )
+
+        # From here the only thing that can fail is delivery, and this
+        # page is allowed to say so plainly: the requester is already
+        # authenticated as the account's owner, so there is no
+        # enumeration to protect — unlike /forgot-password, an honest
+        # error here reveals nothing an attacker in this session could
+        # not already see.
+        try:
+
+            link = build_email_change_link(token)
+
+        except BaseUrlError:
+
+            cancel_pending_email_change(user)
+
+            app.logger.error(
+                "Email change confirmation refused: PUBLIC_BASE_URL "
+                "is not configured."
+            )
+
+            flash(
+                "The confirmation email could not be sent: this "
+                "server's public URL is not configured. Please "
+                "contact support.",
+                "error"
+            )
+
+            return redirect(
+                url_for("account_email")
+            )
+
+        subject, text_body, html_body = build_email_change_email(
+            user.username,
+            new_email,
+            link,
+            support_email=SUPPORT_EMAIL or ADMIN_EMAIL,
+        )
+
+        delivered = send_email(
+            new_email,
+            subject,
+            text_body,
+            html_body,
+            log_label="Email change confirmation",
+        )
+
+        if not delivered:
+
+            # Nothing was accepted: destroy the pending state instead
+            # of leaving a live link nobody received, and say so.
+            cancel_pending_email_change(user)
+
+            flash(
+                "The confirmation email could not be sent. Please "
+                "try again in a few minutes.",
+                "error"
+            )
+
+            return redirect(
+                url_for("account_email")
+            )
+
+        flash(
+            f"A confirmation link was sent to {new_email}. Open it "
+            "to finish the change.",
+            "success"
+        )
+
+        return redirect(
+            url_for("account_email")
+        )
+
+    return render_template(
+        "account_email.html",
+        user=user
+    )
+
+
+@app.route(
+    "/account/email/confirm/<path:token>",
+    methods=["GET", "POST"]
+)
+def confirm_email_change(token):
+
+    if request.method == "POST":
+
+        try:
+
+            user = apply_email_change_confirmation(token)
+
+        except EmailChangeError as exc:
+
+            flash(str(exc), "error")
+
+            return redirect(
+                url_for(
+                    "confirm_email_change",
+                    token=token
+                )
+            )
+
+        # No session is opened here, by design: the change is proved
+        # by the link, and the *next* sign-in is with the new address
+        # — the same shape as a password reset. The old address stops
+        # working for login in that same commit.
+        flash(
+            f"Your email address has been changed to {user.email}. "
+            "Please sign in with it.",
+            "success"
+        )
+
+        return redirect(
+            url_for("login")
+        )
+
+    # GET changes nothing: it renders the confirmation, or the refusal
+    # for a link that is dead. Opening a link must not burn it.
+    try:
+
+        user = validate_email_change_token(token)
+
+        token_valid = True
+
+    except EmailChangeError:
+
+        user = None
+
+        token_valid = False
+
+    return render_template(
+        "confirm_email_change.html",
+        token=token,
+        token_valid=token_valid,
+        pending_email=(
+            user.pending_email if token_valid else None
+        ),
+        invalid_message=CONFIRM_LINK_INVALID_MESSAGE
+        if not token_valid else None
+    )
+
+
+@app.route(
+    "/admin/account-recovery"
+)
+def admin_account_recovery():
+
+    user, error = support_admin_required()
+
+    if error:
+
+        return error
+
+    status = request.args.get(
+        "status",
+        "").strip()
+
+    query = AccountRecoveryRequest.query
+
+    if status:
+
+        query = query.filter_by(status=status)
+
+    recovery_requests = (
+
+        query
+        .order_by(
+            AccountRecoveryRequest.created_at.desc()
+        )
+        .all()
+    )
+
+    return render_template(
+
+        "admin_account_recovery.html",
+
+        recovery_requests=recovery_requests,
+
+        current_status=status
+    )
+
+
+@app.route(
+    "/admin/account-recovery/<int:request_id>/resolve",
+    methods=["POST"]
+)
+def resolve_account_recovery_request(request_id):
+
+    user, error = support_admin_required()
+
+    if error:
+
+        return error
+
+    action = str(
+        request.form.get("action") or ""
+    ).strip()
+
+    try:
+
+        row = resolve_recovery_request(
+            request_id,
+            action,
+            note=request.form.get("note"),
+            handled_by=user.id,
+            target_email=request.form.get("target_email"),
+            new_email=request.form.get("new_email"),
+        )
+
+    except RecoveryResolutionError as exc:
+
+        flash(str(exc), "error")
+
+        return redirect(
+            url_for("admin_account_recovery")
+        )
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Staff action on recovery request %s failed.",
+            request_id,
+        )
+
+        flash(
+            "The request could not be updated. Please try again.",
+            "error"
+        )
+
+        return redirect(
+            url_for("admin_account_recovery")
+        )
+
+    if row.status == "declined":
+
+        flash(
+            f"Request {row.reference} declined.",
+            "success"
+        )
+
+    elif action == "apply":
+
+        flash(
+            f"Request {row.reference} resolved: the account's "
+            f"email address is now {row.user.email}.",
+            "success"
+        )
+
+    else:
+
+        flash(
+            f"Request {row.reference} resolved.",
+            "success"
+        )
+
+    return redirect(
+        url_for("admin_account_recovery")
+    )
+
+
+# ============================================================
+# PASSWORD RECOVERY CSRF
+# ============================================================
+#
+# The application's global CSRF hook deliberately stands down when
+# there is no signed-in user: with no session-bound privilege there is
+# nothing for a cross-site request to borrow, and the route's own
+# authentication answers instead.
+#
+# Recovery is the exception, and it is an exception about *this* pair of
+# routes rather than about being anonymous:
+#
+#   /reset-password/<token> takes a plaintext new password in a POST
+#   body. Leaving it open makes password entry a cross-site surface
+#   reachable without any credential at all.
+#
+#   /forgot-password turns any visitor's browser into a mail trigger
+#   for an address of the attacker's choosing, which is a delivery
+#   amplifier against a third party's inbox.
+#
+# Both are therefore enforced unconditionally, whether or not anyone is
+# signed in, using the same helper and the same signed, session-bound
+# token as every other form in the application.
+
+AUTH_RECOVERY_CSRF_ENDPOINTS = frozenset({
+    "forgot_password",
+    "reset_password",
+    # Phase 1.6B: the two anonymous write paths — recording a
+    # recovery request, and confirming an email change from a link
+    # (whose POST body carries the session's CSRF token, taken from
+    # the confirmation page the same way the reset page's is).
+    "forgot_email",
+    "confirm_email_change",
+})
+
+
+@app.before_request
+def _password_recovery_csrf():
+    if request.endpoint in AUTH_RECOVERY_CSRF_ENDPOINTS:
+        return csrf_protect()
+
+    return None
+
+
+@app.after_request
+def _password_recovery_response_headers(response):
+    """
+    A recovery token travels in a URL, so the responses that render
+    one are hardened against the two places a URL leaks from.
+
+      no-referrer     keeps the token out of the `Referer` header of
+                      any request the page makes, including to a
+                      third party. These pages load only same-origin
+                      assets today; that is not a property to depend
+                      on forever.
+      no-store        keeps a valid token out of the browser cache and
+                      out of any proxy cache, where it would outlive
+                      its 30 minutes for the next person to hit Back.
+
+    Covers both the Phase 1.6A reset pages and the Phase 1.6B email
+    change confirmation, which carries its bearer token in exactly the
+    same way.
+    """
+
+    if request.endpoint in ("reset_password", "confirm_email_change"):
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
+
+
+# ============================================================
 # DASHBOARD
 # ============================================================
 
@@ -2866,18 +3967,22 @@ def recalculate_order_total(order):
 
 def order_can_be_modified(order):
 
-    return order.status in {
-        "Pending",
-        "Preparing"
+    # Compare through the canonical vocabulary. The old literal check
+    # against "Pending"/"Preparing" only matched rows written before the
+    # lifecycle existed, so an order created as canonical NEW could
+    # never be modified.
+    return normalize_status(order.status) in {
+        STATUS_NEW,
+        STATUS_PREPARING,
     }
 
 
 def order_can_be_cancelled(order):
 
-    return order.status not in {
-        "Completed",
-        "Cancelled"
-    }
+    # The canonical cancellation predicate. Terminal states (COMPLETED,
+    # CANCELLED) are refused; the lifecycle service re-checks this under
+    # the row lock, so this is the cheap pre-filter, not the guarantee.
+    return can_cancel(order.status)
 
 
 # ============================================================
@@ -3296,6 +4401,7 @@ def cancel_order(
             order,
             STATUS_CANCELLED,
             actor=f"dashboard:user{session['user_id']}",
+            business_id=business.id,
         )
 
     except OrderLifecycleError as error:
@@ -3308,7 +4414,7 @@ def cancel_order(
 
         db.session.rollback()
 
-        logger.exception(
+        app.logger.exception(
             "Could not cancel order %s.",
             order_id,
         )
@@ -3349,16 +4455,48 @@ def view_orders(
 
         return "Business not found", 404
 
-    orders = (
-        Order.query
-        .filter_by(
-            business_id=business.id
+    # ==========================================
+    # FILTERS
+    # ==========================================
+    #
+    # Every filter value is validated by the read library before it
+    # reaches the database. A value the library cannot honour (an
+    # unknown status, a malformed date) is refused rather than silently
+    # ignored, because "show me failed payments" returning every order
+    # is a wrong answer, not an empty one. Pagination parameters are
+    # normalized instead of refused: a page size is a display
+    # preference, and a bad one should not stop the page loading.
+    try:
+
+        filters = parse_filters(request.args)
+
+    except OrderFilterError as error:
+
+        return str(error), 400
+
+    # ==========================================
+    # ONE BOUNDED PAGE
+    # ==========================================
+    #
+    # `list_orders` scopes every query to this business, reads at most
+    # one page, and loads the page's item lines in a single batched
+    # query. The route never calls `.all()` over the whole table.
+    view = list_orders(business.id, filters)
+
+    # Pagination links are built from the raw query string so a page
+    # link carries the active filters, the chosen sort and the page
+    # size back to the server unchanged. Rebuilding them from the
+    # parsed values would lose the exact text the operator typed.
+    def page_url(page_number):
+
+        args = request.args.to_dict(flat=True)
+
+        args["page"] = page_number
+
+        return (
+            f"/business/{business.id}/orders?"
+            + urlencode(args)
         )
-        .order_by(
-            Order.id.desc()
-        )
-        .all()
-    )
 
     return render_template(
 
@@ -3366,7 +4504,33 @@ def view_orders(
 
         business=business,
 
-        orders=orders
+        orders=view["orders"],
+
+        view=view,
+
+        filters=view["filters"],
+
+        previous_url=page_url(view["previous_page"]),
+
+        next_url=page_url(view["next_page"]),
+
+        status_options=sorted(ALL_STATUSES),
+
+        payment_options=list(PAYMENT_STATES),
+
+        fulfillment_options=sorted(ALL_FULFILLMENT_METHODS),
+
+        sort_options=[
+            ("newest", "Newest first"),
+            ("oldest", "Oldest first"),
+        ],
+
+        page_size_options=sorted({
+            10,
+            PAGE_SIZE,
+            50,
+            MAX_PAGE_SIZE,
+        }),
     )
 
 
@@ -3447,11 +4611,14 @@ def update_order_status(
             actor=(
                 f"dashboard:user{session['user_id']}"
             ),
+            business_id=business.id,
         )
 
     except OrderLifecycleError as error:
 
-        logger.warning(
+        db.session.rollback()
+
+        app.logger.warning(
             "Rejected status change for order %s: %s",
             order_id,
             error,
@@ -3463,7 +4630,7 @@ def update_order_status(
 
         db.session.rollback()
 
-        logger.exception(
+        app.logger.exception(
             "Could not update the status of order %s.",
             order_id,
         )
@@ -3481,7 +4648,7 @@ def update_order_status(
             learn_customer_preferences_from_order(order)
 
         except Exception:
-            logger.exception(
+            app.logger.exception(
                 "Customer preference learning failed for order %s.",
                 order.id,
             )
@@ -3527,7 +4694,7 @@ def mark_order_paid(
 
         return "Order not found.", 404
 
-    if order.status == "Cancelled":
+    if normalize_status(order.status) == STATUS_CANCELLED:
 
         return (
             "A cancelled order cannot be marked as paid.",
@@ -3553,7 +4720,23 @@ def mark_order_paid(
         transaction_id=transaction_id
     )
 
-    db.session.commit()
+    try:
+
+        db.session.commit()
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Could not mark order %s as paid.",
+            order_id,
+        )
+
+        return (
+            "Could not mark the order as paid.",
+            500,
+        )
 
     flash(
         f"Order #{order.id} marked as paid.",
@@ -3606,7 +4789,23 @@ def mark_order_unpaid(
         order
     )
 
-    db.session.commit()
+    try:
+
+        db.session.commit()
+
+    except Exception:
+
+        db.session.rollback()
+
+        app.logger.exception(
+            "Could not mark order %s as unpaid.",
+            order_id,
+        )
+
+        return (
+            "Could not mark the order as unpaid.",
+            500,
+        )
 
     flash(
         f"Order #{order.id} marked as unpaid.",
@@ -3621,6 +4820,47 @@ def mark_order_unpaid(
 # ============================================================
 # CREATE MANUAL ORDER
 # ============================================================
+
+def _manual_create_replay(
+    existing,
+    business,
+    customer_name,
+    customer_phone,
+    delivery_address,
+    total_price
+):
+    """
+    Answer a repeated manual create that reuses an idempotency key.
+
+    The same key with the same fields is the same submission arriving
+    twice - a double-click, a refresh, a retried request - so the
+    caller is sent to the order list exactly as a fresh create would
+    send it, and nothing is inserted.
+
+    The same key with different fields is a different order wearing a
+    reused key. That is refused rather than merged, because silently
+    returning an order whose details do not match what was submitted
+    would be worse than an error: the operator would believe their
+    edit was saved.
+    """
+
+    if (
+        existing.customer_name == customer_name
+        and (existing.customer_phone or "") == customer_phone
+        and (existing.delivery_address or "") == (delivery_address or "")
+        and float(existing.total_price) == float(total_price)
+    ):
+
+        return redirect(
+            f"/business/{business.id}/orders"
+        )
+
+    return (
+        "This form was already submitted with different details. "
+        "Reload the page and try again.",
+        409,
+    )
+
 
 @app.route(
     "/business/<int:business_id>/orders/create",
@@ -3643,35 +4883,96 @@ def create_order(
 
     if not business:
 
-        return "Business not found"
+        return "Business not found", 404
 
     if request.method == "POST":
 
+        customer_name = (
+            request.form.get("customer_name") or ""
+        ).strip()
+
+        customer_phone = (
+            request.form.get("customer_phone") or ""
+        ).strip()
+
+        delivery_address = (
+            request.form.get("delivery_address") or ""
+        ).strip()
+
+        total_raw = (
+            request.form.get("total_price") or ""
+        ).strip()
+
+        idempotency_key = (
+            request.form.get("idempotency_key") or ""
+        ).strip()
+
+        if not customer_name:
+
+            return (
+                "Customer name is required.",
+                400,
+            )
+
+        try:
+
+            total_price = float(total_raw)
+
+        except (TypeError, ValueError):
+
+            return (
+                "Total price must be a number.",
+                400,
+            )
+
+        # Rejects negatives, NaN and infinities in one comparison:
+        # the chained comparison is False for NaN and for +/-inf.
+        if not (0 <= total_price < float("inf")):
+
+            return (
+                "Total price must be a finite, non-negative number.",
+                400,
+            )
+
+        # A retried submission carries the key the form was rendered
+        # with. If an order already holds it, this is the same
+        # submission arriving twice: answer with what the first one
+        # produced instead of inserting a second row.
+        if idempotency_key:
+
+            existing = Order.query.filter_by(
+                business_id=business.id,
+                idempotency_key=idempotency_key,
+            ).first()
+
+            if existing is not None:
+
+                return _manual_create_replay(
+                    existing,
+                    business=business,
+                    customer_name=customer_name,
+                    customer_phone=customer_phone,
+                    delivery_address=delivery_address,
+                    total_price=total_price,
+                )
+
         order = Order(
 
-            customer_name=request.form.get(
-                "customer_name"
-            ),
+            customer_name=customer_name,
 
-            customer_phone=request.form.get(
-                "customer_phone"
-            ),
+            customer_phone=customer_phone,
 
-            delivery_address=request.form.get(
-                "delivery_address"
-            ),
+            delivery_address=delivery_address or None,
 
-            total_price=float(
-                request.form.get(
-                    "total_price"
-                )
-            ),
+            total_price=total_price,
 
-            status="Pending",
+            status=STATUS_NEW,
 
             payment_status=PAYMENT_UNPAID,
 
-            business_id=business.id
+            business_id=business.id,
+
+            idempotency_key=idempotency_key or None
         )
 
         db.session.add(
@@ -3684,7 +4985,39 @@ def create_order(
         # been flushed and committed. Notifying first announced an
         # order with "order_id": null, and announced orders that a
         # failing commit then rolled back.
-        db.session.commit()
+        try:
+
+            db.session.commit()
+
+        except IntegrityError:
+
+            # Two identical submissions raced and the other one won
+            # the unique-index insert on (business_id,
+            # idempotency_key). The winner is the order; answer with
+            # it and create nothing here.
+            db.session.rollback()
+
+            if not idempotency_key:
+
+                raise
+
+            existing = Order.query.filter_by(
+                business_id=business.id,
+                idempotency_key=idempotency_key,
+            ).first()
+
+            if existing is None:
+
+                raise
+
+            return _manual_create_replay(
+                existing,
+                business=business,
+                customer_name=customer_name,
+                customer_phone=customer_phone,
+                delivery_address=delivery_address,
+                total_price=total_price,
+            )
 
         # ========================================================
         # N8N ORDER AUTOMATION
@@ -3728,7 +5061,8 @@ def create_order(
 
     return render_template(
         "create_order.html",
-        business=business
+        business=business,
+        idempotency_key=secrets.token_urlsafe(32)
     )
 
 
@@ -8870,9 +10204,20 @@ def whatsapp_webhook():
             "hub.challenge"
         )
 
+        # Fail closed. A deployment with no WHATSAPP_VERIFY_TOKEN has
+        # not configured the handshake, and an unconfigured secret must
+        # never be satisfied by a caller presenting an empty token.
+        # The comparison is constant-time for the same reason the POST
+        # signature is: a timing side channel on the handshake token is
+        # still a side channel.
         if (
-            mode == "subscribe"
-            and token == WHATSAPP_VERIFY_TOKEN
+            WHATSAPP_VERIFY_TOKEN
+            and mode == "subscribe"
+            and token
+            and hmac.compare_digest(
+                str(token),
+                str(WHATSAPP_VERIFY_TOKEN),
+            )
         ):
 
             return challenge, 200
@@ -12112,8 +13457,98 @@ def inject_globals():
         "app_name": "Botify AI",
         "currency": "FCFA",
         "payment_paid": PAYMENT_PAID,
-        "payment_unpaid": PAYMENT_UNPAID
+        "payment_unpaid": PAYMENT_UNPAID,
+        "hidden_csrf_field": hidden_csrf_field,
+        "get_csrf_token": get_csrf_token,
     }
+
+
+# ============================================================
+# CSRF — GLOBAL, DENY-BY-DEFAULT
+# ============================================================
+#
+# Phase 1.5 first protected the six order-management endpoints. That
+# left every other browser POST — the menu editor, onboarding, settings,
+# the staff station, the AI playground — forgeable from a cross-site
+# form while the owner held a session cookie. The protection is now the
+# same for all of them because the defect is the same for all of them.
+#
+# The check runs on *every* unsafe request and only stops for endpoints
+# that are named below. Denying by default is the point: a route added
+# later is protected until someone deliberately exempts it, rather than
+# exposed until someone remembers to protect it.
+#
+# `csrf_protect` skips GET/HEAD/OPTIONS (safe methods) and refuses an
+# unsafe request that does not carry a valid, signed, session-bound
+# token back to this application.
+#
+# What is exempt, and why
+# -----------------------
+#
+#   External integrations verify authenticity themselves and are not
+#   driven by a browser session, so a browser CSRF token is the wrong
+#   control:
+#
+#     paydunya_ipn         (PayDunya IPN + callback; the paid decision
+#                           comes from a server-side PayDunya confirm
+#                           call, never the callback body)
+#     whatsapp_webhook     (Meta webhook; HMAC-verified with the app
+#                           secret before the payload is touched)
+#
+#   Pre-authentication and public forms change no authenticated state,
+#   so there is no session-bound privilege for a forged request to
+#   borrow (login is a CSRF class of its own, tracked separately):
+#
+#     login, register, demo_chat, demo_reset, support
+#
+#   The station device API authenticates with a `station_id` bearer
+#   credential, not the session cookie. There is no cookie for a
+#   cross-site request to ride, and requiring a session token would
+#   break the device that holds only the station id:
+#
+#     station_order_action, station_heartbeat
+#
+# Everything else — including station_register/station_shift, which DO
+# use the session — is protected.
+
+CSRF_EXEMPT_ENDPOINTS = frozenset({
+    # External integrations with their own authenticity verification.
+    "paydunya_ipn",
+    "whatsapp_webhook",
+    # Pre-authentication / public forms (no authenticated state).
+    "login",
+    "register",
+    "demo_chat",
+    "demo_reset",
+    "support",
+    # Station device API (station_id bearer credential, not a cookie).
+    "station_order_action",
+    "station_heartbeat",
+})
+
+
+@app.before_request
+def _csrf_protection():
+    endpoint = request.endpoint
+
+    # No endpoint means the URL did not match a route; let the 404
+    # handler answer, and never enforce CSRF on the static handler.
+    if endpoint is None or endpoint == "static":
+        return None
+
+    if endpoint in CSRF_EXEMPT_ENDPOINTS:
+        return None
+
+    # CSRF protects an authenticated session. With no signed-in user
+    # there is no session-bound privilege for a forged request to
+    # borrow, so the route's own authentication decides the answer
+    # (a redirect to login, or a 404 that does not leak existence).
+    # A cross-site forgery still carries the victim's cookies
+    # automatically, so the check below still runs for it.
+    if not session.get("user_id"):
+        return None
+
+    return csrf_protect()
 
 # ============================================================
 # START APPLICATION

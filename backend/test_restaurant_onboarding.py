@@ -161,21 +161,15 @@ def other_tenant(app):
 
 @pytest.fixture
 def client(app, tenant):
-    test_client = app.test_client()
+    from csrf_test_support import login_csrf_client
 
-    with test_client.session_transaction() as session:
-        session["user_id"] = tenant["user_id"]
-
-    return test_client
+    return login_csrf_client(app, tenant["user_id"])
 
 
 def _login_as(app, user_id):
-    test_client = app.test_client()
+    from csrf_test_support import login_csrf_client
 
-    with test_client.session_transaction() as session:
-        session["user_id"] = user_id
-
-    return test_client
+    return login_csrf_client(app, user_id)
 
 
 @contextmanager

@@ -1,3 +1,4 @@
+@import "tailwindcss";
 /* =========================================================
    BOTIFY — CORE SURFACE LAYER
 
@@ -1793,6 +1794,29 @@ body.nav-open .nav-mobile {
 
 .order-card:hover {
     box-shadow: var(--shadow-md) !important;
+}
+
+.orders-filters {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: flex-end !important;
+    gap: var(--space-3) !important;
+
+    margin: var(--space-5) 0 !important;
+    padding: var(--space-4) var(--space-5) !important;
+
+    border-radius: var(--radius-md) !important;
+    background: var(--surface-glass) !important;
+    border: 1px solid var(--border) !important;
+}
+
+.orders-pagination {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: var(--space-4) !important;
+
+    margin: var(--space-5) 0 !important;
 }
 
 .order-top {

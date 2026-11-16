@@ -111,6 +111,7 @@ AI Order Creator • {{ business.name }}
                         </p>
 
                         <form method="POST">
+{{ hidden_csrf_field()|safe }}
 
                             <input
                                 type="hidden"
@@ -402,6 +403,7 @@ AI Order Creator • {{ business.name }}
                                 </p>
 
                                 <form method="POST">
+{{ hidden_csrf_field()|safe }}
 
                                     <input
                                         type="hidden"

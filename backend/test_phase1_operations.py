@@ -2307,10 +2307,9 @@ class TestRestaurantStation:
 
         owner = db.session.get(User, business.owner_id)
 
-        client = flask_app.test_client()
+        from csrf_test_support import login_csrf_client
 
-        with client.session_transaction() as sess:
-            sess["user_id"] = owner.id
+        client = login_csrf_client(flask_app, owner.id)
 
         # Registration itself proves the route wires up its response.
         registered = client.post(

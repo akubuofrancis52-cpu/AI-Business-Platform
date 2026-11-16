@@ -135,6 +135,7 @@
                     action="/business/{{ business.id }}/onboarding/save/restaurant-info"
                     class="premium-form"
                 >
+                {{ hidden_csrf_field()|safe }}
                     <div class="form-grid-2">
                         <div class="field-group field-floating">
                             <input
@@ -249,6 +250,7 @@
                     action="/business/{{ business.id }}/onboarding/save/opening-hours"
                     class="premium-form"
                 >
+                {{ hidden_csrf_field()|safe }}
                     <div class="form-grid-4 item-meta">
                         <span>Day</span>
                         <span>Open</span>
@@ -340,6 +342,7 @@
                     action="/business/{{ business.id }}/onboarding/save/service-modes"
                     class="premium-form"
                 >
+                {{ hidden_csrf_field()|safe }}
                     <div class="form-grid-2">
                         <div class="field-group">
                             <label class="form-label" for="ob-pickup">
@@ -450,6 +453,7 @@
                     action="/business/{{ business.id }}/onboarding/save/payment"
                     class="premium-form"
                 >
+                {{ hidden_csrf_field()|safe }}
                     <div class="field-group">
                         <label class="form-label" for="ob-payment-manual">
                             <input
@@ -605,6 +609,7 @@
                     action="/business/{{ business.id }}/onboarding/save/whatsapp"
                     class="premium-form"
                 >
+                {{ hidden_csrf_field()|safe }}
                     <div class="field-group field-floating">
                         <input
                             id="ob-wa-id"
@@ -718,6 +723,7 @@
                         method="POST"
                         action="/business/{{ business.id }}/onboarding/test-ai"
                     >
+                    {{ hidden_csrf_field()|safe }}
                         <button
                             type="submit"
                             class="btn-dark magnetic-target"
@@ -797,6 +803,7 @@
                             method="POST"
                             action="/business/{{ business.id }}/onboarding/go-live"
                         >
+                        {{ hidden_csrf_field()|safe }}
                             <button
                                 type="submit"
                                 class="btn-success magnetic-target"

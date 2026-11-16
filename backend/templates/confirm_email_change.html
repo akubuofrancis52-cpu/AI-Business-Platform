@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}
+Confirm Email · Botify AI
+{% endblock %}
+
+
+{% block content %}
+
+<section class="auth-page-premium">
+
+    <div class="auth-register-shell">
+
+        <div class="auth-card-modern auth-drag-card">
+
+            <!-- =========================
+                 LEFT SIDE
+            ========================== -->
+
+            <div class="auth-visual auth-visual-register">
+
+                <div class="auth-visual-top">
+
+                    <span>
+                        BOTIFY AI
+                    </span>
+
+                    <span class="mini-live">
+                        <i></i>
+                        READY
+                    </span>
+
+                </div>
+
+
+                <div class="auth-visual-center">
+
+                    <div class="auth-logo-b">
+                        B
+                    </div>
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot mint"></span>
+
+                        CONFIRM ADDRESS
+
+                    </div>
+
+                    <h2>
+                        One click<br>
+                        <em>to finish.</em>
+                    </h2>
+
+                    <p>
+                        Opening this link from the new address is
+                        what proves it reaches you. Until you
+                        confirm, nothing about your account has
+                        changed.
+                    </p>
+
+                </div>
+
+
+                <div class="auth-visual-footer">
+
+                    <span>
+                        AI BUSINESS PLATFORM
+                    </span>
+
+                    <span>
+                        01
+                    </span>
+
+                </div>
+
+            </div>
+
+
+            <!-- =========================
+                 RIGHT SIDE
+            ========================== -->
+
+            <div class="auth-form-pane">
+
+                <div class="auth-brand-left">
+
+                    <div class="brand-mark">
+                        B
+                    </div>
+
+                    <div class="brand-copy">
+
+                        <strong>
+                            botify
+                        </strong>
+
+                        <small>
+                            AI BUSINESS PLATFORM
+                        </small>
+
+                    </div>
+
+                </div>
+
+                {% if token_valid %}
+
+                <div class="auth-heading">
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot sky"></span>
+
+                        CONFIRM EMAIL CHANGE
+
+                    </div>
+
+                    <h1>
+                        Confirm your new address
+                    </h1>
+
+                    <p>
+                        Change the address on this account to
+                        <strong>{{ pending_email }}</strong>?
+                    </p>
+
+                </div>
+
+
+                <form
+                    method="POST"
+                    action="{{ url_for('confirm_email_change', token=token) }}"
+                    class="auth-form"
+                >
+
+                    {{ hidden_csrf_field() | safe }}
+
+                    <button
+                        type="submit"
+                        class="btn-dark btn-wide auth-submit"
+                    >
+                        <span>
+                            Yes, change my email
+                        </span>
+
+                        <span>
+                            →
+                        </span>
+                    </button>
+
+                </form>
+
+
+                <p class="auth-hint">
+                    The link expires in 30 minutes and works once.
+                    If you did not ask for this change, ignore this
+                    page — nothing happens until you confirm.
+                </p>
+
+
+                {% else %}
+
+                <div class="auth-heading">
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot sky"></span>
+
+                        CONFIRM EMAIL CHANGE
+
+                    </div>
+
+                    <h1>
+                        This link is not valid
+                    </h1>
+
+                </div>
+
+
+                <div class="auth-notice">
+
+                    {{ invalid_message }}
+
+                </div>
+
+
+                <p class="auth-hint">
+                    Confirmation links expire after 30 minutes and
+                    work only once. Requesting a change again issues
+                    a fresh link and retires any older one.
+                </p>
+
+
+                {% endif %}
+
+
+                <div class="auth-under-note">
+
+                    <a href="{{ url_for('login') }}">
+                        Back to sign in
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+{% endblock %}

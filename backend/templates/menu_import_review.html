@@ -129,6 +129,7 @@
                 <div class="form-actions">
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/bulk">
+                          {{ hidden_csrf_field()|safe }}
                         <button type="submit"
                                 name="action" value="APPROVED"
                                 class="btn-light btn-small">
@@ -138,6 +139,7 @@
 
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/bulk">
+                          {{ hidden_csrf_field()|safe }}
                         <button type="submit"
                                 name="action" value="REJECTED"
                                 class="btn-light btn-small">
@@ -147,6 +149,7 @@
 
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/discard">
+                          {{ hidden_csrf_field()|safe }}
                         <button type="submit"
                                 class="btn-glass btn-small">
                             Discard this import
@@ -229,6 +232,7 @@
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/{{ row.id }}"
                                   class="premium-form">
+                                  {{ hidden_csrf_field()|safe }}
 
                                 <div class="form-grid-2">
                                     <div class="field-group field-floating">
@@ -310,6 +314,7 @@
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/rows/{{ row.id }}/decision"
                                   class="premium-form">
+                                  {{ hidden_csrf_field()|safe }}
 
                                 {% if row.matched_menu_id %}
                                     <div class="field-group">
@@ -388,6 +393,7 @@
                 <div class="form-actions">
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/imports/{{ batch.id }}/publish">
+                          {{ hidden_csrf_field()|safe }}
                         <button type="submit" class="btn-dark">
                             <span>Publish approved rows</span><b>&rarr;</b>
                         </button>

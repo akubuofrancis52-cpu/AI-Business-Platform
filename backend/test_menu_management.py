@@ -220,12 +220,9 @@ def other_tenant(app):
 
 
 def _login_as(app, user_id):
-    client = app.test_client()
+    from csrf_test_support import login_csrf_client
 
-    with client.session_transaction() as session:
-        session["user_id"] = user_id
-
-    return client
+    return login_csrf_client(app, user_id)
 
 
 @pytest.fixture

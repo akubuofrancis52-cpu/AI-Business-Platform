@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+
+{% block title %}
+Email Address · Botify AI
+{% endblock %}
+
+
+{% block content %}
+
+<section class="auth-page-premium">
+
+    <div class="auth-register-shell">
+
+        <div class="auth-card-modern auth-drag-card">
+
+            <!-- =========================
+                 LEFT SIDE
+            ========================== -->
+
+            <div class="auth-visual auth-visual-register">
+
+                <div class="auth-visual-top">
+
+                    <span>
+                        BOTIFY AI
+                    </span>
+
+                    <span class="mini-live">
+                        <i></i>
+                        READY
+                    </span>
+
+                </div>
+
+
+                <div class="auth-visual-center">
+
+                    <div class="auth-logo-b">
+                        B
+                    </div>
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot mint"></span>
+
+                        YOUR ACCOUNT
+
+                    </div>
+
+                    <h2>
+                        Change your<br>
+                        <em>email address.</em>
+                    </h2>
+
+                    <p>
+                        The address on your account is where
+                        recovery links and important notices go.
+                        Changing it takes two steps: your password
+                        now, then a confirmation link opened from
+                        the new address.
+                    </p>
+
+                </div>
+
+
+                <div class="auth-visual-footer">
+
+                    <span>
+                        AI BUSINESS PLATFORM
+                    </span>
+
+                    <span>
+                        01
+                    </span>
+
+                </div>
+
+            </div>
+
+
+            <!-- =========================
+                 RIGHT SIDE
+            ========================== -->
+
+            <div class="auth-form-pane">
+
+                <div class="auth-brand-left">
+
+                    <div class="brand-mark">
+                        B
+                    </div>
+
+                    <div class="brand-copy">
+
+                        <strong>
+                            botify
+                        </strong>
+
+                        <small>
+                            AI BUSINESS PLATFORM
+                        </small>
+
+                    </div>
+
+                </div>
+
+
+                <div class="auth-heading">
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot sky"></span>
+
+                        EMAIL ADDRESS
+
+                    </div>
+
+                    <h1>
+                        Change email
+                    </h1>
+
+                    <p>
+                        Current address on this account:
+                        <strong>{{ user.email }}</strong>
+                    </p>
+
+                </div>
+
+
+                {% if user.has_pending_email_change %}
+
+                <div class="auth-notice">
+
+                    <strong>
+                        A change to {{ user.pending_email }} is
+                        waiting for confirmation.
+                    </strong>
+                    <br>
+                    Open the link we sent to that address to finish.
+                    Until then you keep signing in with
+                    {{ user.email }}.
+
+                </div>
+
+                {% endif %}
+
+
+                <form
+                    method="POST"
+                    action="{{ url_for('account_email') }}"
+                    class="auth-form"
+                    autocomplete="on"
+                >
+
+                    {{ hidden_csrf_field() | safe }}
+
+
+                    <!-- NEW EMAIL -->
+
+                    <div class="field-floating">
+
+                        <label for="new_email">
+                            New email address
+                        </label>
+
+                        <input
+                            id="new_email"
+                            type="email"
+                            name="new_email"
+                            value="{{ user.pending_email or '' }}"
+                            placeholder="you@example.com"
+                            autocomplete="email"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- CURRENT PASSWORD -->
+
+                    <div class="field-floating">
+
+                        <label for="current_password">
+                            Current password
+                        </label>
+
+                        <input
+                            id="current_password"
+                            type="password"
+                            name="current_password"
+                            placeholder="Your password, to confirm it is you"
+                            autocomplete="current-password"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- SUBMIT / CANCEL -->
+
+                    <button
+                        type="submit"
+                        class="btn-dark btn-wide auth-submit"
+                    >
+                        <span>
+                            Send confirmation link
+                        </span>
+
+                        <span>
+                            →
+                        </span>
+                    </button>
+
+                    {% if user.has_pending_email_change %}
+
+                    <button
+                        type="submit"
+                        name="cancel"
+                        value="1"
+                        class="btn-glass btn-wide"
+                    >
+                        <span>
+                            Cancel the pending change
+                        </span>
+                    </button>
+
+                    {% endif %}
+
+                </form>
+
+
+                <p class="auth-hint">
+                    The confirmation link expires in 30 minutes and
+                    can only be used once. Your password, your
+                    restaurant, menus and orders are not affected.
+                </p>
+
+
+                <div class="auth-under-note">
+
+                    <a href="{{ url_for('dashboard') }}">
+                        Back to dashboard
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+{% endblock %}

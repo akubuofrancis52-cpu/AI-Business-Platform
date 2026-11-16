@@ -23,6 +23,17 @@
         content="#faf9f7"
     >
 
+    <!--
+        The CSRF token for this session. Forms carry it as a hidden
+        field; the script below also attaches it to every fetch and
+        XMLHttpRequest, so a page never has to remember to send it to
+        the state-changing routes.
+    -->
+    <meta
+        name="csrf-token"
+        content="{{ get_csrf_token() }}"
+    >
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
 
     <link
@@ -564,6 +575,218 @@
 
             }
         );
+
+    </script>
+
+
+    <!--
+        CSRF for JavaScript clients and dynamically built forms.
+
+        The server refuses any state-changing request that does not
+        carry this session's signed token. Forms rendered by the server
+        carry it as a hidden field; these two shims make sure a
+        same-origin fetch/XHR and any form built after load carry it
+        too, without every call site having to remember.
+    -->
+
+    <script>
+
+        (function () {
+
+            var meta =
+                document.querySelector('meta[name="csrf-token"]');
+
+            var token = meta ? meta.getAttribute("content") : "";
+
+            if (!token) {
+                return;
+            }
+
+            /*
+             * fetch: same-origin unsafe methods get the header.
+             * The check is on the method, because adding a custom
+             * header to a cross-origin request would trigger a
+             * preflight; restricting to same-origin keeps this
+             * invisible to legitimate third-party calls.
+             */
+
+            var originalFetch = window.fetch;
+
+            if (typeof originalFetch === "function") {
+
+                window.fetch = function (input, init) {
+
+                    init = init || {};
+
+                    var method = (
+                        init.method
+                        || (input && input.method)
+                        || "GET"
+                    ).toUpperCase();
+
+                    var url = (
+                        typeof input === "string"
+                        ? input
+                        : (input && input.url) || ""
+                    );
+
+                    var sameOrigin =
+                        url.indexOf("/") === 0
+                        || url.indexOf(window.location.origin) === 0;
+
+                    if (
+                        sameOrigin
+                        && method !== "GET"
+                        && method !== "HEAD"
+                        && method !== "OPTIONS"
+                    ) {
+
+                        var headers = new Headers(
+                            init.headers
+                            || (input && input.headers)
+                            || {}
+                        );
+
+                        if (!headers.has("X-CSRF-Token")) {
+                            headers.set("X-CSRF-Token", token);
+                        }
+
+                        init.headers = headers;
+
+                    }
+
+                    return originalFetch.call(this, input, init);
+
+                };
+
+            }
+
+            /*
+             * XMLHttpRequest: same-origin unsafe methods get the
+             * header set at open() time, before send().
+             */
+
+            var originalOpen = XMLHttpRequest.prototype.open;
+
+            XMLHttpRequest.prototype.open = function (
+                method,
+                url
+            ) {
+
+                this._csrfMethod = (method || "GET").toUpperCase();
+
+                this._csrfUrl = url || "";
+
+                return originalOpen.apply(
+                    this,
+                    arguments
+                );
+
+            };
+
+            var originalSend = XMLHttpRequest.prototype.send;
+
+            XMLHttpRequest.prototype.send = function () {
+
+                var method = this._csrfMethod || "GET";
+
+                var url = this._csrfUrl || "";
+
+                var sameOrigin =
+                    url.indexOf("/") === 0
+                    || url.indexOf(window.location.origin) === 0;
+
+                if (
+                    sameOrigin
+                    && method !== "GET"
+                    && method !== "HEAD"
+                    && method !== "OPTIONS"
+                ) {
+
+                    try {
+                        this.setRequestHeader(
+                            "X-CSRF-Token",
+                            token
+                        );
+                    } catch (error) {
+                        /* Header already sent; nothing to do. */
+                    }
+
+                }
+
+                return originalSend.apply(
+                    this,
+                    arguments
+                );
+
+            };
+
+            /*
+             * Forms: inject the hidden field into any POST form that
+             * does not already carry one. Server-rendered forms already
+             * have it; this covers forms built after load and forms a
+             * template may have missed.
+             */
+
+            var inject = function (root) {
+
+                var forms = (root || document).querySelectorAll(
+                    'form[method="post"], form[method="POST"]'
+                );
+
+                Array.prototype.forEach.call(
+                    forms,
+                    function (form) {
+
+                        if (
+                            form.querySelector(
+                                'input[name="csrf_token"]'
+                            )
+                        ) {
+                            return;
+                        }
+
+                        var field = document.createElement("input");
+
+                        field.type = "hidden";
+                        field.name = "csrf_token";
+                        field.value = token;
+
+                        form.appendChild(field);
+
+                    }
+                );
+
+            };
+
+            document.addEventListener(
+                "DOMContentLoaded",
+                function () {
+                    inject(document);
+                }
+            );
+
+            /* Re-inject on submit in case the form was rebuilt. */
+
+            document.addEventListener(
+                "submit",
+                function (event) {
+
+                    var form = event.target;
+
+                    if (
+                        form
+                        && form.matches
+                        && form.matches('form[method="post"], form[method="POST"]')
+                    ) {
+                        inject(form.parentNode || document);
+                    }
+
+                },
+                true
+            );
+
+        })();
 
     </script>
 

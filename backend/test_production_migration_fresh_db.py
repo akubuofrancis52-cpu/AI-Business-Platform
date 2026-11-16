@@ -128,6 +128,9 @@ class TestMigrationPlan:
             "upgrade_onboarding_schema.py",
             "upgrade_menu_schema.py",
             "upgrade_menu_import_schema.py",
+            "upgrade_password_recovery_schema.py",
+            "upgrade_account_recovery_schema.py",
+            "upgrade_order_idempotency_schema.py",
         ]
 
         for backend in ("sqlite", "postgresql"):

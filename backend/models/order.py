@@ -338,6 +338,38 @@ class Order(db.Model):
     )
 
     # ==========================================================
+    # MANUAL CREATE IDEMPOTENCY (APPENDED)
+    # ==========================================================
+    #
+    # A manual order form carries a random, single-use key generated
+    # when the form is rendered. If the same form is submitted twice —
+    # a double-click, a refresh, a retried request — the second write
+    # finds the first order by this key and returns it instead of
+    # inserting a duplicate.
+    #
+    # The key is scoped to the business through the composite unique
+    # constraint below: the same key presented to a different
+    # restaurant is a different order, so one tenant can never collide
+    # with another's key. Orders written by any other path (AI, the
+    # order station, imports) leave the column NULL, and because NULLs
+    # are distinct in both SQLite and PostgreSQL, any number of them
+    # coexist under the constraint.
+
+    idempotency_key = db.Column(
+        db.String(64),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        db.Index(
+            "uq_order_business_idempotency_key",
+            "business_id",
+            "idempotency_key",
+            unique=True,
+        ),
+    )
+
+    # ==========================================================
     # PHASE 1 — DERIVED VIEWS
     # ==========================================================
     #

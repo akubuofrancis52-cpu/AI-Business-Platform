@@ -27,6 +27,7 @@
           <small>{{ ticket.created_at.strftime('%d %b %Y, %H:%M') }}</small>
         </div>
         <form method="POST" action="{{ url_for('update_support_ticket_status', ticket_id=ticket.id) }}" class="ticket-actions">
+{{ hidden_csrf_field()|safe }}
           <select name="status" aria-label="Ticket status">
             {% for status in ['Open', 'In Progress', 'Resolved'] %}
               <option value="{{ status }}" {% if ticket.status == status %}selected{% endif %}>{{ status }}</option>

@@ -67,6 +67,7 @@
 
                 <form method="POST"
                       action="/business/{{ business.id }}/menu/categories/reorder">
+                      {{ hidden_csrf_field()|safe }}
                     {% for category in menu_context.categories %}
                         <div class="product-row">
                             <input
@@ -107,6 +108,7 @@
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/categories/{{ category.id }}"
                           class="premium-form">
+                          {{ hidden_csrf_field()|safe }}
 
                         <div class="form-grid-2">
                             <div class="field-group field-floating">
@@ -150,6 +152,7 @@
                        scanner take the category out of the menu. #}
                     <form method="POST"
                           action="/business/{{ business.id }}/menu/categories/{{ category.id }}/{{ 'restore' if category.archived else 'archive' }}">
+                          {{ hidden_csrf_field()|safe }}
                         <div class="form-actions">
                             <button type="submit" class="btn-glass btn-small">
                                 {{ 'Restore category' if category.archived else 'Archive category' }}
@@ -175,6 +178,7 @@
             <form method="POST"
                   action="/business/{{ business.id }}/menu/categories"
                   class="premium-form">
+                  {{ hidden_csrf_field()|safe }}
 
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
@@ -273,6 +277,7 @@
                         <form method="POST"
                               action="/business/{{ business.id }}/menu/items/{{ item.id }}"
                               class="premium-form">
+                              {{ hidden_csrf_field()|safe }}
 
                             <div class="form-grid-2">
                                 <div class="field-group field-floating">
@@ -408,6 +413,7 @@
 
                         <form method="POST"
                               action="/business/{{ business.id }}/menu/items/{{ item.id }}/{{ 'restore' if item.archived else 'archive' }}">
+                              {{ hidden_csrf_field()|safe }}
                             <div class="form-actions">
                                 <button type="submit" class="btn-glass btn-small">
                                     {{ 'Restore item' if item.archived else 'Archive item' }}
@@ -427,6 +433,7 @@
                               enctype="multipart/form-data"
                               action="/business/{{ business.id }}/menu/items/{{ item.id }}/image"
                               class="premium-form">
+                              {{ hidden_csrf_field()|safe }}
 
                             <div class="field-group">
                                 <label class="form-label"
@@ -501,6 +508,7 @@
                         <form method="POST"
                               action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants"
                               class="premium-form">
+                              {{ hidden_csrf_field()|safe }}
 
                             <div class="form-grid-2">
                                 <div class="field-group field-floating">
@@ -539,6 +547,7 @@
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants/{{ variant.id }}"
                                   class="premium-form">
+                                  {{ hidden_csrf_field()|safe }}
 
                                 <div class="form-grid-2">
                                     <div class="field-group field-floating">
@@ -581,6 +590,7 @@
 
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/items/{{ item.id }}/variants/{{ variant.id }}/{{ 'restore' if variant.archived else 'archive' }}">
+                                  {{ hidden_csrf_field()|safe }}
                                 <div class="form-actions">
                                     <button type="submit"
                                             class="btn-glass btn-small">
@@ -631,6 +641,7 @@
                         <form method="POST"
                               action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers"
                               class="premium-form">
+                              {{ hidden_csrf_field()|safe }}
 
                             <div class="form-grid-2">
                                 <div class="field-group field-floating">
@@ -671,6 +682,7 @@
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers/{{ modifier.id }}"
                                   class="premium-form">
+                                  {{ hidden_csrf_field()|safe }}
 
                                 <div class="form-grid-2">
                                     <div class="field-group field-floating">
@@ -714,6 +726,7 @@
 
                             <form method="POST"
                                   action="/business/{{ business.id }}/menu/items/{{ item.id }}/modifiers/{{ modifier.id }}/{{ 'restore' if modifier.archived else 'archive' }}">
+                                  {{ hidden_csrf_field()|safe }}
                                 <div class="form-actions">
                                     <button type="submit"
                                             class="btn-glass btn-small">
@@ -747,6 +760,7 @@
             <form method="POST"
                   action="/business/{{ business.id }}/menu/items"
                   class="premium-form">
+                  {{ hidden_csrf_field()|safe }}
 
                 <div class="form-grid-2">
                     <div class="field-group field-floating">

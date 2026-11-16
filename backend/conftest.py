@@ -94,6 +94,8 @@ def isolated_database():
     # Phase 1.3 menu import.
     import models.menu_import
     import models.menu_import_row
+    # Phase 1.6B account recovery: the manual fallback request table.
+    import models.account_recovery_request
 
     with app.app_context():
         db.create_all()

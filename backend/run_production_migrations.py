@@ -60,6 +60,20 @@ SHARED_MIGRATIONS = [
     # rows. Adds no column to `menu`; imports stage first and publish
     # through the Phase 1.2 menu service only after owner approval.
     "upgrade_menu_import_schema.py",
+    # Phase 1.6A password recovery: the four nullable password-reset
+    # columns on `user`. Supports both backends. Adds no table and
+    # rewrites no row.
+    "upgrade_password_recovery_schema.py",
+    # Phase 1.6B account recovery: five nullable email-change columns
+    # on `user` plus the `account_recovery_request` table for the
+    # manual identity-verification fallback. Supports both backends.
+    # Adds no column to an existing table other than `user`'s five
+    # nullables, and rewrites no row.
+    "upgrade_account_recovery_schema.py",
+    # Phase 1.5 manual-create idempotency: one nullable key column on
+    # `order` plus a business-scoped unique index. Supports both
+    # backends. Adds no table and rewrites no row.
+    "upgrade_order_idempotency_schema.py",
 ]
 
 POSTGRESQL_MIGRATIONS = [

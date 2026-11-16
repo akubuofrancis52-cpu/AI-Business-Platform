@@ -157,6 +157,7 @@
                         {% if action == 'REJECT' %}
                             <form method="POST" class="reject-row"
                                   action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                {{ hidden_csrf_field()|safe }}
                                 <input type="hidden" name="action" value="REJECT">
                                 <select name="reason" class="station-btn station-reason-select">
                                     {% for reason in rejection_reasons %}
@@ -172,6 +173,7 @@
                                knows or displays the correct code. #}
                             <form method="POST" class="code-entry"
                                   action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                {{ hidden_csrf_field()|safe }}
                                 <input type="hidden" name="action" value="VERIFY_PICKUP">
                                 <input type="text"
                                        name="code"
@@ -188,6 +190,7 @@
                         {% else %}
                             <form method="POST"
                                   action="/business/{{ business.id }}/orders/{{ order.id }}/action">
+                                {{ hidden_csrf_field()|safe }}
                                 <input type="hidden" name="action" value="{{ action }}">
                                 <button type="submit"
                                         class="station-btn {{ 'accept' if action == 'ACCEPT' else ('finish' if action == 'COMPLETE' else 'advance') }}">
@@ -205,6 +208,7 @@
             {% if canonical == 'NEW' %}
                 <form method="POST" class="reject-row"
                       action="/business/{{ business.id }}/orders/{{ order.id }}/fulfillment">
+                    {{ hidden_csrf_field()|safe }}
                     <select name="fulfillment">
                         {% if business.fulfillment_delivery_enabled %}
                             <option value="DELIVERY"

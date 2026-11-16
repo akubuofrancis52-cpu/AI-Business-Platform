@@ -50,6 +50,7 @@
             </div>
 
             <form method="POST" class="premium-form">
+{{ hidden_csrf_field()|safe }}
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
                         <input id="name" type="text" name="name"

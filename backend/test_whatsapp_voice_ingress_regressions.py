@@ -1320,3 +1320,71 @@ def test_the_runner_executes_the_sqlite_migration_end_to_end(
         }
     finally:
         engine.dispose()
+
+
+# ============================================================
+# GET HANDSHAKE
+# ============================================================
+#
+# Meta's subscription handshake echoes a challenge when, and only
+# when, the caller presents the configured verify token. The check
+# must fail closed: an unconfigured (empty) token must never be
+# satisfiable, and the comparison is constant-time like the POST
+# signature.
+
+
+def _handshake(app_module, verify_token, presented, challenge="abc123"):
+
+    return app_module.app.test_client().get(
+        "/webhook/whatsapp"
+        "?hub.mode=subscribe"
+        f"&hub.verify_token={presented}"
+        f"&hub.challenge={challenge}"
+    )
+
+
+def test_handshake_echoes_the_challenge_for_the_right_token(
+    app_module, monkeypatch
+):
+    monkeypatch.setattr(
+        app_module, "WHATSAPP_VERIFY_TOKEN", "handshake-secret"
+    )
+
+    response = _handshake(
+        app_module, "handshake-secret", "handshake-secret"
+    )
+
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "abc123"
+
+
+def test_handshake_refuses_a_wrong_token(app_module, monkeypatch):
+    monkeypatch.setattr(
+        app_module, "WHATSAPP_VERIFY_TOKEN", "handshake-secret"
+    )
+
+    response = _handshake(
+        app_module, "handshake-secret", "not-the-token"
+    )
+
+    assert response.status_code == 403
+
+
+def test_handshake_fails_closed_when_the_token_is_unconfigured(
+    app_module, monkeypatch
+):
+    """
+    With no configured token, a caller presenting an empty token must
+    not pass. Before this was tightened, `token == ""` matched the
+    empty configured value and the endpoint echoed the challenge.
+    """
+
+    monkeypatch.setattr(app_module, "WHATSAPP_VERIFY_TOKEN", "")
+
+    empty = _handshake(app_module, "", "")
+
+    assert empty.status_code == 403
+
+    supplied = _handshake(app_module, "", "anything")
+
+    assert supplied.status_code == 403

@@ -227,6 +227,24 @@
     flex-wrap: wrap;
 }
 
+/* Phase 1.6B account recovery: the action form on each request is a
+   small stack of fields ending in three distinct buttons (apply,
+   close, decline) — it must stack rather than share one inline row
+   with the support inbox's single select. */
+.recovery-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    min-width: min(480px, 100%);
+}
+
+.recovery-actions-row {
+    display: flex;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
 .support-filter {
     display: flex;
     gap: var(--space-2);

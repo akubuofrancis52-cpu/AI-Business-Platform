@@ -16,6 +16,13 @@ Create Order
 
     <form method="POST">
 
+        {{ hidden_csrf_field()|safe }}
+
+        <input
+            type="hidden"
+            name="idempotency_key"
+            value="{{ idempotency_key }}">
+
         <div class="mb-3">
             <label>Customer Name</label>
             <input

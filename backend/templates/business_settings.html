@@ -27,6 +27,7 @@
             </div>
 
             <form method="POST" class="premium-form">
+{{ hidden_csrf_field()|safe }}
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
                         <input id="name" type="text" name="name" placeholder=" " value="{{ business.name }}" required>
@@ -65,6 +66,27 @@
                     </button>
                 </div>
             </form>
+        </div>
+
+        <div class="form-panel glass shadow-soft">
+            <div class="form-panel-head">
+                <div>
+                    <span class="eyebrow-pill">
+                        <span class="eyebrow-dot sky"></span>
+                        Your account
+                    </span>
+                    <h2>Email address</h2>
+                </div>
+                <a href="{{ url_for('account_email') }}" class="btn-dark">
+                    Change email <span>↗</span>
+                </a>
+            </div>
+            <p class="muted">
+                The address on your account receives password recovery
+                links and important notices. Changing it takes your
+                current password plus a confirmation link opened from
+                the new address.
+            </p>
         </div>
     </div>
 </section>

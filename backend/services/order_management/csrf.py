@@ -9,26 +9,34 @@ middleware, so before this module a cross-site form could post to
 `/business/<id>/orders/<order_id>/status` and move an order, or to the
 cancel route and cancel one, as long as the owner had a session cookie.
 
-That is the same defect for every route it applies to. This module
-protects the routes Phase 1.5 owns; the pre-existing order, payment and
-station routes are listed in `PROTECTED_ENDPOINTS` for this phase's own
-tests and are noted as follow-up work rather than silently changed
-here — altering every existing POST's behaviour belongs to whoever owns
-those screens.
+That is the same defect for every state-changing route in the
+application, so the hook that calls `csrf_protect` is installed
+globally and denies by default (see `_csrf_protection` in app.py). A
+small, explicit exemption set covers only endpoints where a browser
+CSRF token is the wrong control: external integrations that verify
+their own authenticity, pre-authentication/public forms, and the
+station device API that authenticates with a bearer station id rather
+than the session cookie.
 
 How it works
 ------------
 A token is minted per session using `itsdangerous`, which Flask already
-depends on, and is compared with `secrets.compare_digest`. No new
+depends on, and is compared with `hmac.compare_digest`. No new
 dependency is introduced.
 
-The check is deliberately *not* on GET requests, and never blocks a
-request that carries no token from a non-browser client — with one
-exception: a browser form post without a token is refused. See
-`verify_csrf`.
+The check is deliberately *not* on GET/HEAD/OPTIONS (safe methods). On
+any other method against a non-exempt endpoint it enforces for a
+request that carries a signed-in session: a missing, unsigned,
+wrong-session or expired token is refused with 400. The global hook
+stands down only when there is no `user_id` in the session, because a
+cross-site forgery still carries the victim's cookies automatically —
+so an authenticated victim is covered, and an unauthenticated one has
+no session-bound privilege to borrow. The entry point is
+`csrf_protect`.
 """
 
 import hmac
+import os
 import secrets
 
 from flask import abort, request, session
@@ -44,25 +52,66 @@ SESSION_KEY = "csrf_token"
 #: bounded window.
 MAX_AGE_SECONDS = 12 * 60 * 60
 
-_serializer = URLSafeTimedSerializer()
+
+def _default_secret_key():
+    """
+    A stable secret key for signing CSRF tokens.
+
+    The key is chosen once at import time and never changes for the
+    life of the process:
+
+    1. `ORDER_MGMT_CSRF_SECRET_KEY`, a dedicated key for this feature
+       if a deployment wants one.
+    2. The application's own `SECRET_KEY`, which signs the session
+       cookie (see app.py). Reusing it keeps every worker and every
+       restart verifying tokens against the same key, following the
+       application's existing configuration convention.
+    3. A per-process random key, only for throwaway environments with
+       no configured secret at all. A deployment that reaches this
+       branch has already lost the session cookie's own signing
+       guarantee, and the CSRF check fails closed, so the only cost is
+       a re-render when a request is routed to a different worker.
+    """
+
+    configured = os.environ.get("ORDER_MGMT_CSRF_SECRET_KEY")
+
+    if configured:
+        return configured
+
+    session_secret = os.environ.get("SECRET_KEY")
+
+    if session_secret and session_secret != "dev-only-change-me":
+        return session_secret
+
+    return secrets.token_urlsafe(48)
+
+
+_serializer = URLSafeTimedSerializer(secret_key=_default_secret_key())
 
 
 def get_csrf_token():
     """
     This session's token, minting one if it has none.
 
+    The raw random value stays in the session; what is returned is the
+    signed, expiring form that a form field or `X-CSRF-Token` header
+    must present back. Verification decodes the signed value with
+    `_serializer` and compares it against the raw session value, so a
+    token from another session, an unsigned token, or an expired one
+    all fail.
+
     Called from a template, so it has to be safe to call on every
     render: it does not rotate, because rotating on each render would
     invalidate the token in a form the user is looking at.
     """
 
-    token = session.get(SESSION_KEY)
+    raw = session.get(SESSION_KEY)
 
-    if not token:
-        token = _mint()
-        session[SESSION_KEY] = token
+    if not raw:
+        raw = _mint()
+        session[SESSION_KEY] = raw
 
-    return token
+    return _sign(raw)
 
 
 def _mint():
@@ -74,13 +123,16 @@ def _sign(token):
 
 
 def _read(token):
+    if not token:
+        return None
+
     try:
         return _serializer.loads(
             token,
             salt="csrf",
             max_age=MAX_AGE_SECONDS,
         )
-    except BadSignature:
+    except (BadSignature, TypeError, ValueError):
         return None
 
 
@@ -89,10 +141,13 @@ def csrf_protect():
     Refuse a state-changing request that does not prove it came from
     this application.
 
-    Installed as a `before_request` hook on the routes Phase 1.5 owns.
-    A failure aborts with 400 rather than redirecting, because a
-    redirect would look like success to the browser and the operator
-    would not learn that their action was refused.
+    Called by the global `before_request` hook (`_csrf_protection` in
+    app.py) for every unsafe request that carries a signed-in session,
+    minus the documented exemptions, and unconditionally by the
+    password-recovery hook. A failure aborts with 400 rather than
+    redirecting, because a redirect would look like success to the
+    browser and the operator would not learn that their action was
+    refused.
     """
 
     if request.method in ("GET", "HEAD", "OPTIONS"):

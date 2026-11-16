@@ -284,6 +284,10 @@ def parse_filters(args):
         "date_to": _parse_date(args.get("date_to"), "date_to"),
         "sort": sort or SORT_NEWEST,
         "page": _parse_page(args.get("page")),
+        # Without this the page size a caller asks for is dropped on
+        # the floor and list_orders always reads the default page. It is
+        # normalized (and capped) here so the query builder can trust it.
+        "page_size": normalize_page_size(args.get("page_size")),
     }
 
 
@@ -437,6 +441,11 @@ def _item_counts(business_id, order_ids):
     The previous page walked `order.items` per card, which is one query
     per row. This is the same shape the Phase 1.4 dashboard uses for
     its board.
+
+    The join to `Order` is what keeps the aggregate inside the
+    authorized tenant: `order_ids` is already tenant-scoped, but the
+    business predicate is applied here too so a caller that passed ids
+    from more than one restaurant still cannot read across the boundary.
     """
 
     if not order_ids:
@@ -447,7 +456,11 @@ def _item_counts(business_id, order_ids):
             OrderItem.order_id,
             func.coalesce(func.sum(OrderItem.quantity), 0),
         )
-        .filter(OrderItem.order_id.in_(order_ids))
+        .join(Order, OrderItem.order_id == Order.id)
+        .filter(
+            Order.business_id == business_id,
+            OrderItem.order_id.in_(order_ids),
+        )
         .group_by(OrderItem.order_id)
         .all()
     )
@@ -458,6 +471,47 @@ def _item_counts(business_id, order_ids):
         order_id: int(counts.get(order_id, 0) or 0)
         for order_id in order_ids
     }
+
+
+def _items_for_orders(business_id, order_ids):
+    """
+    The item lines for a page of orders, in one query.
+
+    The list shows each line the customer ordered, so the rows are
+    needed, not just a count. They are fetched for the whole page in a
+    single `IN (...)` query and grouped in Python, which is what keeps
+    the page free of one query per card.
+
+    Scoped to the business for the same reason as `_item_counts`: the
+    join makes the tenant boundary part of the query itself rather than
+    an assumption about the caller.
+    """
+
+    if not order_ids:
+        return {}
+
+    rows = (
+        db.session.query(OrderItem)
+        .join(Order, OrderItem.order_id == Order.id)
+        .filter(
+            Order.business_id == business_id,
+            OrderItem.order_id.in_(order_ids),
+        )
+        .order_by(
+            OrderItem.order_id.asc(),
+            OrderItem.id.asc(),
+        )
+        .all()
+    )
+
+    grouped = {order_id: [] for order_id in order_ids}
+
+    for item in rows:
+        grouped.setdefault(item.order_id, []).append(
+            _order_line(item)
+        )
+
+    return grouped
 
 
 def order_card(order, item_count, now=None):
@@ -479,6 +533,13 @@ def order_card(order, item_count, now=None):
 
     if created_at is not None and created_at.tzinfo is not None:
         created_at = created_at.astimezone(
+            timezone.utc
+        ).replace(tzinfo=None)
+
+    paid_at = order.paid_at
+
+    if paid_at is not None and paid_at.tzinfo is not None:
+        paid_at = paid_at.astimezone(
             timezone.utc
         ).replace(tzinfo=None)
 
@@ -504,6 +565,12 @@ def order_card(order, item_count, now=None):
         "payment_status_label": (
             order.payment_status or PAYMENT_UNPAID
         ),
+        # The payment facts the list card shows beside the state. They
+        # are read off the row that was already loaded, so carrying them
+        # costs no extra query.
+        "payment_method": order.payment_method,
+        "payment_transaction_id": order.payment_transaction_id,
+        "paid_at": paid_at,
         "fulfillment": fulfillment,
         "fulfillment_label": (fulfillment or "").title() or "Unset",
         "total": round(float(order.total_price or 0.0), 2),
@@ -650,16 +717,25 @@ def list_orders(business_id, filters):
         .all()
     )
 
-    counts = _item_counts(
-        business_id, [order.id for order in orders]
-    )
+    order_ids = [order.id for order in orders]
+
+    counts = _item_counts(business_id, order_ids)
+
+    items_by_order = _items_for_orders(business_id, order_ids)
 
     now = datetime.now(timezone.utc)
 
-    cards = [
-        order_card(order, counts.get(order.id, 0), now)
-        for order in orders
-    ]
+    cards = []
+
+    for order in orders:
+        card = order_card(order, counts.get(order.id, 0), now)
+
+        # The lines shown on the card, loaded for the whole page in one
+        # query. A card without lines gets an empty list rather than a
+        # missing key, so the template never has to guard the type.
+        card["items"] = items_by_order.get(order.id, [])
+
+        cards.append(card)
 
     return {
         "orders": cards,
@@ -672,6 +748,7 @@ def list_orders(business_id, filters):
         "previous_page": max(page - 1, 1),
         "next_page": min(page + 1, page_count),
         "counts": status_counts(business_id),
+        "payment_counts": payment_counts(business_id),
         "filters": filters,
         "has_filters": any(
             filters.get(key)
@@ -685,6 +762,48 @@ def list_orders(business_id, filters):
             )
         ),
     }
+
+
+def payment_counts(business_id):
+    """
+    How many orders this restaurant holds in each payment state.
+
+    A bounded, business-scoped aggregate so the list header can show a
+    truthful paid/unpaid split over the whole restaurant rather than
+    over the one page that happens to be on screen. Only the states the
+    system actually writes are counted; an unrecognised stored value is
+    reported as UNKNOWN, exactly as `status_counts` does.
+    """
+
+    rows = (
+        db.session.query(
+            Order.payment_status,
+            func.count(Order.id),
+        )
+        .filter(Order.business_id == business_id)
+        .group_by(Order.payment_status)
+        .all()
+    )
+
+    counts = {state: 0 for state in PAYMENT_STATES}
+    counts["UNKNOWN"] = 0
+
+    by_lower = {
+        state.lower(): state
+        for state in PAYMENT_STATES
+    }
+
+    for raw, count in rows:
+        matched = by_lower.get(
+            (raw or "").strip().lower()
+        )
+
+        key = matched if matched is not None else "UNKNOWN"
+
+        counts[key] = counts.get(key, 0) + int(count or 0)
+
+    return counts
+
 
 
 def status_counts(business_id):

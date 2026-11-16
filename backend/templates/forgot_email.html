@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+
+{% block title %}
+Forgot Email · Botify AI
+{% endblock %}
+
+
+{% block content %}
+
+<section class="auth-page-premium">
+
+    <div class="auth-register-shell">
+
+        <div class="auth-card-modern auth-drag-card">
+
+            <!-- =========================
+                 LEFT SIDE
+            ========================== -->
+
+            <div class="auth-visual auth-visual-register">
+
+                <div class="auth-visual-top">
+
+                    <span>
+                        BOTIFY AI
+                    </span>
+
+                    <span class="mini-live">
+                        <i></i>
+                        READY
+                    </span>
+
+                </div>
+
+
+                <div class="auth-visual-center">
+
+                    <div class="auth-logo-b">
+                        B
+                    </div>
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot mint"></span>
+
+                        ACCOUNT RECOVERY
+
+                    </div>
+
+                    <h2>
+                        Forgot the<br>
+                        <em>address?</em>
+                    </h2>
+
+                    <p>
+                        If you no longer have access to the email
+                        address on your account, ask for manual
+                        recovery. Our team verifies your identity
+                        with you directly before anything on the
+                        account changes.
+                    </p>
+
+                </div>
+
+
+                <div class="auth-visual-footer">
+
+                    <span>
+                        AI BUSINESS PLATFORM
+                    </span>
+
+                    <span>
+                        01
+                    </span>
+
+                </div>
+
+            </div>
+
+
+            <!-- =========================
+                 RIGHT SIDE
+            ========================== -->
+
+            <div class="auth-form-pane">
+
+                <div class="auth-brand-left">
+
+                    <div class="brand-mark">
+                        B
+                    </div>
+
+                    <div class="brand-copy">
+
+                        <strong>
+                            botify
+                        </strong>
+
+                        <small>
+                            AI BUSINESS PLATFORM
+                        </small>
+
+                    </div>
+
+                </div>
+
+
+                <div class="auth-heading">
+
+                    <div class="eyebrow-pill">
+
+                        <span class="eyebrow-dot sky"></span>
+
+                        MANUAL RECOVERY
+
+                    </div>
+
+                    <h1>
+                        Request account recovery
+                    </h1>
+
+                    <p>
+                        Tell us who you are and how to reach you.
+                        Support will verify you out-of-band.
+                    </p>
+
+                </div>
+
+
+                <form
+                    method="POST"
+                    action="{{ url_for('forgot_email') }}"
+                    class="auth-form"
+                    autocomplete="on"
+                >
+
+                    {{ hidden_csrf_field() | safe }}
+
+
+                    <!-- NAME -->
+
+                    <div class="field-floating">
+
+                        <label for="name">
+                            Your name
+                        </label>
+
+                        <input
+                            id="name"
+                            type="text"
+                            name="name"
+                            value="{{ values.get('name', '') or '' }}"
+                            placeholder="Your full name"
+                            autocomplete="name"
+                            maxlength="100"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- CONTACT -->
+
+                    <div class="field-floating">
+
+                        <label for="contact_hint">
+                            How to reach you
+                        </label>
+
+                        <input
+                            id="contact_hint"
+                            type="text"
+                            name="contact_hint"
+                            value="{{ values.get('contact_hint', '') or '' }}"
+                            placeholder="Phone, messaging handle, or an alternate email"
+                            autocomplete="tel"
+                            maxlength="200"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- RESTAURANT HINT -->
+
+                    <div class="field-floating">
+
+                        <label for="restaurant_hint">
+                            Restaurant name <span class="auth-optional">(optional)</span>
+                        </label>
+
+                        <input
+                            id="restaurant_hint"
+                            type="text"
+                            name="restaurant_hint"
+                            value="{{ values.get('restaurant_hint', '') or '' }}"
+                            placeholder="The business on the account"
+                            maxlength="150"
+                        >
+
+                    </div>
+
+
+                    <!-- DETAILS -->
+
+                    <div class="field-floating">
+
+                        <label for="details">
+                            Anything that helps us verify you
+                        </label>
+
+                        <textarea
+                            id="details"
+                            name="details"
+                            placeholder="When you registered, what you sell, order details you remember — never your password."
+                            rows="4"
+                            maxlength="2000"
+                        >{{ values.get('details', '') or '' }}</textarea>
+
+                    </div>
+
+
+                    <!-- SUBMIT -->
+
+                    <button
+                        type="submit"
+                        class="btn-dark btn-wide auth-submit"
+                    >
+                        <span>
+                            Submit recovery request
+                        </span>
+
+                        <span>
+                            →
+                        </span>
+                    </button>
+
+                </form>
+
+
+                <p class="auth-hint">
+                    This form changes nothing on its own. No password
+                    is requested here and none is needed — your
+                    identity is verified with you directly by support
+                    before any account is touched.
+                </p>
+
+
+                <div class="auth-under-note">
+
+                    Still have access to your email?
+
+                    <a href="{{ url_for('forgot_password') }}">
+                        Reset your password instead
+                    </a>
+
+                    ·
+
+                    <a href="{{ url_for('login') }}">
+                        Back to sign in
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+{% endblock %}

@@ -201,6 +201,62 @@
     margin-top: var(--space-2);
 }
 
+/* Right-aligned metadata row inside a form field: the
+   "Forgot password?" link under the password box, and the
+   "Show" toggle's sibling hints. Keeps the auth screens
+   on one spacing scale instead of an ad-hoc margin. */
+.auth-field-meta {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: calc(var(--space-2) * -0.5);
+    margin-bottom: var(--space-4);
+}
+
+.auth-field-meta:empty {
+    display: none;
+}
+
+.auth-meta-link {
+    color: var(--slate2);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.auth-meta-link:hover {
+    color: var(--ink);
+}
+
+/* Notice shown in place of a form when a reset token is
+   unusable. Same neutral panel as the form pane so the
+   screen does not change shape under the user. */
+.auth-notice {
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: rgba(239, 68, 68, .06);
+    border: 1px solid rgba(239, 68, 68, .22);
+    color: var(--ink);
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
+}
+
+.auth-hint {
+    margin: 0;
+    color: var(--slate2);
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
+}
+
+/* Quieter marker inside a field label: the field works without it.
+   Used by the Phase 1.6B recovery form's optional inputs. */
+.auth-optional {
+    color: var(--slate2);
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
 .auth-under-note {
     margin-top: var(--space-6);
     color: var(--slate2);

@@ -16,6 +16,7 @@
     <section class="glass shadow-soft panel-card">
         <div class="panel-heading"><div><h2>Add customer</h2><p>Add a customer manually to your CRM.</p></div><span class="panel-icon mint">+</span></div>
         <form method="POST" class="form-grid-4 premium-form inline-form">
+{{ hidden_csrf_field()|safe }}
             <div class="field-group"><label for="name">Customer name</label><input id="name" type="text" name="name" placeholder="John Doe"></div>
             <div class="field-group"><label for="phone">Phone number</label><input id="phone" type="text" name="phone" placeholder="229XXXXXXXX" required></div>
             <div class="field-group"><label for="language">Language</label><select id="language" name="language"><option value="English">English</option><option value="French">Français</option><option value="Spanish">Español</option></select></div>

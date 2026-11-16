@@ -33,6 +33,7 @@
         {% endif %}
 
         <form method="POST" class="premium-form form-panel creation-form">
+{{ hidden_csrf_field()|safe }}
             <div class="field-group">
                 <label class="form-label" for="name">Item name</label>
                 <input id="name" type="text" name="name"
