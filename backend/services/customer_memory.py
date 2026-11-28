@@ -2,6 +2,7 @@ import re
 from collections import Counter
 
 from database.db import db
+from models.customer import Customer
 from models.customer_preference import CustomerPreference
 from models.order import Order
 
@@ -42,7 +43,16 @@ def _upsert_preference(
 def learn_customer_preferences_from_order(order):
     """Learn durable customer preferences from completed orders."""
 
-    if not order or not order.customer_id:
+    if not order or not order.customer_id or not order.business_id:
+        return []
+
+    # Order.customer_id and Order.business_id are separate foreign keys.
+    # Validate their tenant relationship before creating durable memory.
+    customer = Customer.query.filter_by(
+        id=order.customer_id,
+        business_id=order.business_id,
+    ).first()
+    if customer is None:
         return []
 
     completed_orders = (
@@ -164,7 +174,7 @@ def _clean_explicit_preference(value):
     )
 
     value = re.split(
-        r"\b(?:because|but|although|however|since)\b",
+        r"\b(?:because|but|although|however|since|mais|parce que|cependant|pourtant|puisque|même si)\b",
         value,
         maxsplit=1,
         flags=re.IGNORECASE,
@@ -217,6 +227,16 @@ def extract_explicit_preference(message):
                 r"^i usually avoid (.+)$",
                 r"^i tend to avoid (.+)$",
                 r"^i never eat (.+)$",
+                r"^je n['’]aime pas (.+)$",
+                r"^j['’]aime pas (.+)$",
+                r"^je déteste (.+)$",
+                r"^je deteste (.+)$",
+                r"^je ne supporte pas (.+)$",
+                r"^je ne veux pas (.+)$",
+                r"^j['’]évite (.+)$",
+                r"^j['’]evite (.+)$",
+                r"^je n['’]en mange jamais (.+)$",
+                r"^je ne mange jamais (.+)$",
             ],
         ),
         (
@@ -232,6 +252,13 @@ def extract_explicit_preference(message):
                 r"^i generally prefer (.+)$",
                 r"^i usually prefer (.+)$",
                 r"^i tend to prefer (.+)$",
+                r"^je préfère (.+)$",
+                r"^je prefere (.+)$",
+                r"^ma préférence est (.+)$",
+                r"^ma preference est (.+)$",
+                r"^j['’]aime mieux (.+)$",
+                r"^je préfère plutôt (.+)$",
+                r"^je prefere plutot (.+)$",
             ],
         ),
         (
@@ -248,6 +275,12 @@ def extract_explicit_preference(message):
                 r"^im a big fan of (.+)$",
                 r"^i am a big fan of (.+)$",
                 r"^i tend to go for (.+)$",
+                r"^j['’]aime (.+)$",
+                r"^j['’]adore (.+)$",
+                r"^j['’]aime beaucoup (.+)$",
+                r"^je raffole de (.+)$",
+                r"^je commande souvent (.+)$",
+                r"^je prends toujours (.+)$",
             ],
         ),
     ]
@@ -288,6 +321,11 @@ def learn_explicit_customer_preference(
     """Persist an explicitly stated customer preference and resolve conflicts."""
 
     if not customer or not message:
+        return None
+
+    # A customer memory write must never cross tenant boundaries, even if a
+    # future caller accidentally supplies a mismatched business_id.
+    if getattr(customer, "business_id", None) != business_id:
         return None
 
     extracted = extract_explicit_preference(
@@ -498,7 +536,7 @@ def get_customer_reengagement_status(
             "reason": "recent_negative_feedback",
         }
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
 
     days_since_order = (
         now - last_completed_order.created_at
@@ -759,11 +797,11 @@ def has_recent_reengagement(
 ):
     """Return True when a recent re-engagement was already sent."""
 
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
 
     from models.customer_interaction import CustomerInteraction
 
-    cutoff = datetime.utcnow() - timedelta(
+    cutoff = datetime.now(timezone.utc) - timedelta(
         days=cooldown_days
     )
 

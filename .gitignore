@@ -4,3 +4,26 @@ __pycache__/
 instance/
 .env
 *.db
+# Local environment files (never commit credentials)
+.env.*
+!.env.example
+
+# Local recovery snapshots and generated audit extracts
+*.before*
+*.backup*
+*.bak
+*.playground-backup
+/backups/
+/backend/backups/
+/backend/benchmark_full_*.json
+/AI-Business-Platform-main/
+/AUDIT_BUNDLE_*.zip
+/agent_audit*
+/agent_router_audit*
+/agent_core_only.txt
+/agent_hardening_source.txt
+/critical_*.txt
+
+# Pre-change snapshots kept locally for recovery
+/backend/services/ai/agent.py.pre_*
+/backend/typescript

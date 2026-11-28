@@ -1,10 +1,17 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from database.db import db
 
 
 class InventoryReservation(db.Model):
     __tablename__ = "inventory_reservations"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "order_id",
+            "ingredient_id",
+            name="uq_inventory_reservation_order_ingredient",
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
 
@@ -37,7 +44,7 @@ class InventoryReservation(db.Model):
     created_at = db.Column(
         db.DateTime,
         nullable=False,
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
         index=True,
     )
 

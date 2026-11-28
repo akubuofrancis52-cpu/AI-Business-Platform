@@ -16,7 +16,7 @@ natural language. This service gives the LLM the right context:
 
 import logging
 
-from services.ai.openai_provider import OpenAIProvider
+from services.ai.provider import get_provider
 from services.ai.prompt_builder import build_restaurant_prompt
 
 
@@ -38,7 +38,7 @@ class AIService:
     """
 
     def __init__(self, provider=None):
-        self.provider = provider or OpenAIProvider()
+        self.provider = provider or get_provider()
 
     def generate_response(
         self,

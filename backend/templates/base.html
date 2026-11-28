@@ -18,6 +18,8 @@
         content="Botify AI Business Platform"
     >
 
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
 
     <link
@@ -105,12 +107,10 @@
                         Dashboard
                     </a>
 
-                    <a
-                        href="{{ url_for('logout') }}"
-                        class="nav-pill nav-pill-dark"
-                    >
-                        Logout
-                    </a>
+                    <form method="POST" action="{{ url_for('logout') }}" style="display:inline;">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="nav-pill nav-pill-dark">Logout</button>
+                    </form>
 
                 {% else %}
 

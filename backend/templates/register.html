@@ -131,6 +131,7 @@ Create Account · Botify AI
                     class="auth-form"
                     autocomplete="on"
                 >
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                     <!-- USERNAME -->
 
@@ -187,9 +188,10 @@ Create Account · Botify AI
                             id="password"
                             type="password"
                             name="password"
-                            placeholder="At least 6 characters"
+                            placeholder="At least 12 characters"
                             autocomplete="new-password"
-                            minlength="6"
+                            minlength="12"
+                            maxlength="128"
                             required
                         >
 

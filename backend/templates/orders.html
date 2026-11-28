@@ -43,64 +43,6 @@ Orders • {{ business.name }}
              STATS
         =========================================================== -->
 
-        {% set pending_count =
-            orders
-            | selectattr("status", "equalto", "Pending")
-            | list
-            | length
-        %}
-
-        {% set preparing_count =
-            orders
-            | selectattr("status", "equalto", "Preparing")
-            | list
-            | length
-        %}
-
-        {% set ready_count =
-            orders
-            | selectattr("status", "equalto", "Ready")
-            | list
-            | length
-        %}
-
-        {% set completed_count =
-            orders
-            | selectattr("status", "equalto", "Completed")
-            | list
-            | length
-        %}
-
-        {% set cancelled_count =
-            orders
-            | selectattr("status", "equalto", "Cancelled")
-            | list
-            | length
-        %}
-
-        {% set paid_count = namespace(value=0) %}
-
-        {% set unpaid_count = namespace(value=0) %}
-
-        {% for order in orders %}
-
-            {% if order.payment_status|default("Unpaid")|lower == "paid" %}
-
-                {% set paid_count.value =
-                    paid_count.value + 1
-                %}
-
-            {% else %}
-
-                {% set unpaid_count.value =
-                    unpaid_count.value + 1
-                %}
-
-            {% endif %}
-
-        {% endfor %}
-
-
         <div class="order-stats">
 
             <div class="order-stat float-card">
@@ -111,6 +53,19 @@ Orders • {{ business.name }}
 
                 <div class="order-stat-value">
                     {{ pending_count }}
+                </div>
+
+            </div>
+
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
+                    Accepted
+                </div>
+
+                <div class="order-stat-value">
+                    {{ accepted_count }}
                 </div>
 
             </div>
@@ -145,16 +100,30 @@ Orders • {{ business.name }}
             <div class="order-stat float-card">
 
                 <div class="order-stat-label">
+                    Active
+                </div>
+
+                <div class="order-stat-value">
+                    {{ active_orders }}
+                </div>
+
+            </div>
+
+
+            <div class="order-stat float-card">
+
+                <div class="order-stat-label">
                     Paid Orders
                 </div>
 
                 <div class="order-stat-value">
-                    {{ paid_count.value }}
+                    {{ paid_count }}
                 </div>
 
             </div>
 
         </div>
+
 
 
         <!-- ==========================================================
@@ -259,6 +228,13 @@ Orders • {{ business.name }}
                             Pending
                         </div>
 
+                        {% elif order.status == "Accepted" %}
+
+                        <div class="status-badge-custom status-accepted">
+                            <span class="status-dot-custom"></span>
+                            Accepted
+                        </div>
+
                         {% elif order.status == "Preparing" %}
 
                         <div class="status-badge-custom status-preparing">
@@ -271,6 +247,27 @@ Orders • {{ business.name }}
                         <div class="status-badge-custom status-ready">
                             <span class="status-dot-custom"></span>
                             Ready
+                        </div>
+
+                        {% elif order.status == "Out for Delivery" %}
+
+                        <div class="status-badge-custom status-out-for-delivery">
+                            <span class="status-dot-custom"></span>
+                            Out for Delivery
+                        </div>
+
+                        {% elif order.status == "Delivered" %}
+
+                        <div class="status-badge-custom status-delivered">
+                            <span class="status-dot-custom"></span>
+                            Delivered
+                        </div>
+
+                        {% elif order.status == "Rejected" %}
+
+                        <div class="status-badge-custom status-rejected">
+                            <span class="status-dot-custom"></span>
+                            Rejected
                         </div>
 
                         {% elif order.status == "Completed" %}
@@ -301,7 +298,6 @@ Orders • {{ business.name }}
 
                     </div>
 
-                </div>
 
 
                 <div class="order-divider"></div>
@@ -490,9 +486,22 @@ Orders • {{ business.name }}
                                         item.price or 0
                                     ) }}
 
-                                    FCFA
+                                    {{ order.currency_symbol or currency }}
 
                                 </div>
+
+                                {% for modifier in item.modifiers %}
+                                <div class="item-meta item-customization">
+                                    + {{ modifier.name }} × {{ modifier.quantity }}
+                                    ({{ "{:,.0f}".format(modifier.price or 0) }} {{ order.currency_symbol or currency }})
+                                </div>
+                                {% endfor %}
+
+                                {% if item.special_instructions %}
+                                <div class="item-meta item-instructions">
+                                    Note: {{ item.special_instructions }}
+                                </div>
+                                {% endif %}
 
                             </div>
 
@@ -503,7 +512,7 @@ Orders • {{ business.name }}
                                     item.subtotal or 0
                                 ) }}
 
-                                FCFA
+                                {{ order.currency_symbol or currency }}
 
                             </div>
 
@@ -521,6 +530,14 @@ Orders • {{ business.name }}
 
                 </div>
 
+                <div class="order-fulfilment-meta">
+                    <strong>{{ (order.fulfillment_type or "delivery")|title }}</strong>
+                    {% if order.delivery_address %}<div>{{ order.delivery_address }}</div>{% endif %}
+                    {% if order.delivery_zone %}<div>Zone: {{ order.delivery_zone }}</div>{% endif %}
+                    {% if order.delivery_fee %}<div>Delivery fee: {{ "{:,.0f}".format(order.delivery_fee) }} {{ order.currency_symbol or currency }}</div>{% endif %}
+                    {% if order.delivery_fee_tax_amount %}<div>Tax on delivery fee: {{ "{:,.0f}".format(order.delivery_fee_tax_amount) }} {{ order.currency_symbol or currency }}</div>{% endif %}
+                    {% if order.estimated_prep_time_minutes %}<div>Estimated preparation: {{ order.estimated_prep_time_minutes }} min</div>{% endif %}
+                </div>
 
                 <!-- ==================================================
                      TOTAL + STATUS
@@ -540,7 +557,7 @@ Orders • {{ business.name }}
                                 order.total_price or 0
                             ) }}
 
-                            FCFA
+                            {{ order.currency_symbol or currency }}
 
                         </strong>
 
@@ -554,6 +571,7 @@ Orders • {{ business.name }}
                         action="/business/{{ business.id }}/orders/{{ order.id }}/status"
                         class="status-form"
                     >
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                         <select
                             name="status"
@@ -561,55 +579,24 @@ Orders • {{ business.name }}
                         >
 
                             <option
-                                value="Pending"
-                                {% if order.status == "Pending" %}
+                                value="{{ order.status }}"
                                 selected
-                                {% endif %}
                             >
-                                Pending
+                                {{ order.status }}
                             </option>
 
+                            {% for next_status in allowed_next_statuses(order) %}
 
                             <option
-                                value="Preparing"
-                                {% if order.status == "Preparing" %}
-                                selected
-                                {% endif %}
+                                value="{{ next_status }}"
                             >
-                                Preparing
+                                {{ next_status }}
                             </option>
 
-
-                            <option
-                                value="Ready"
-                                {% if order.status == "Ready" %}
-                                selected
-                                {% endif %}
-                            >
-                                Ready
-                            </option>
-
-
-                            <option
-                                value="Completed"
-                                {% if order.status == "Completed" %}
-                                selected
-                                {% endif %}
-                            >
-                                Completed
-                            </option>
-
-
-                            <option
-                                value="Cancelled"
-                                {% if order.status == "Cancelled" %}
-                                selected
-                                {% endif %}
-                            >
-                                Cancelled
-                            </option>
+                            {% endfor %}
 
                         </select>
+
 
 
                         <button
@@ -750,6 +737,66 @@ Orders • {{ business.name }}
             {% endfor %}
 
         </div>
+
+
+        <!-- ==========================================================
+             PAGINATION
+        =========================================================== -->
+
+        {% if total_pages > 1 %}
+
+        <div
+            class="orders-pagination"
+            style="
+                display:flex;
+                align-items:center;
+                justify-content:center;
+                gap:10px;
+                flex-wrap:wrap;
+                margin-top:28px;
+            "
+        >
+
+            {% if page > 1 %}
+
+            <a
+                href="/business/{{ business.id }}/orders?page={{ page - 1 }}"
+                class="btn btn-light"
+            >
+                ← Previous
+            </a>
+
+            {% endif %}
+
+
+            <span
+                style="
+                    padding:9px 14px;
+                    border-radius:10px;
+                    font-size:14px;
+                    opacity:.72;
+                "
+            >
+                Page {{ page }} of {{ total_pages }}
+                · {{ total_orders }} orders
+            </span>
+
+
+            {% if page < total_pages %}
+
+            <a
+                href="/business/{{ business.id }}/orders?page={{ page + 1 }}"
+                class="btn btn-light"
+            >
+                Next →
+            </a>
+
+            {% endif %}
+
+        </div>
+
+        {% endif %}
+
 
 
         {% else %}

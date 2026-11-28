@@ -1,4 +1,8 @@
 {% extends "base.html" %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ai_playground_whatsapp.css') }}">
+{% endblock %}
+
 {% block title %}AI Playground • {{ business.name }}{% endblock %}
 {% block content %}
 <div class="ai-page premium-ai-page">
@@ -34,9 +38,27 @@
                 <div class="chat-layout">
                     <div class="chat-panel">
                         <div class="messages" id="messages">
-                            {% if response %}
-                                <div class="message-row user"><div class="message"><div class="message-avatar user-avatar">YOU</div><div><div class="bubble user-bubble">{{ request.form.get('message', '') }}</div><div class="message-time">Just now</div></div></div></div>
-                                <div class="message-row ai"><div class="message"><div class="message-avatar">AI</div><div><div class="bubble">{{ response }}</div><div class="message-time">Just now</div></div></div></div>
+                            {% if conversations %}
+                                {% for chat in conversations %}
+                                    <div class="message-row user">
+                                        <div class="message">
+                                            <div class="message-avatar user-avatar">YOU</div>
+                                            <div>
+                                                <div class="bubble user-bubble">{{ chat.message }}</div>
+                                                <div class="message-time">{{ chat.created_at.strftime('%H:%M') if chat.created_at else '' }}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="message-row ai">
+                                        <div class="message">
+                                            <div class="message-avatar">AI</div>
+                                            <div>
+                                                <div class="bubble">{{ chat.response }}</div>
+                                                <div class="message-time">{{ chat.created_at.strftime('%H:%M') if chat.created_at else '' }}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                {% endfor %}
                             {% else %}
                                 <div class="chat-empty-state">
                                     <div class="chat-empty-icon">AI</div>
@@ -51,8 +73,7 @@
 
                         <div class="composer-card glass">
                             <form id="chatForm">
-                                <div class="composer-topline"><label class="composer-label" for="phoneInput">Customer phone</label><span>Used to keep the customer context consistent</span></div>
-                                <input type="text" class="form-control phone-input premium-input" name="phone" id="phoneInput" value="{{ request.form.get('phone', '') }}" placeholder="+229 01 XX XX XX XX" required>
+                                <div class="composer-topline"><label class="composer-label" for="messageBox">Test customer message</label><span>Using your private playground test customer</span></div>
                                 <label class="composer-label" for="messageBox">Message</label>
                                 <div class="composer-row"><textarea name="message" id="messageBox" class="form-control message-input premium-input" placeholder="Write a realistic customer message…" rows="2" required></textarea><button class="send-button btn-dark" id="sendButton" type="submit" aria-label="Send message"><span>↑</span></button></div>
                             </form>
@@ -77,7 +98,7 @@
 
 <script>
 const aiShell=document.getElementById("aiShell"),businessId=aiShell?aiShell.dataset.businessId:"";
-const chatForm=document.getElementById("chatForm"),messageBox=document.getElementById("messageBox"),phoneInput=document.getElementById("phoneInput"),sendButton=document.getElementById("sendButton"),messages=document.getElementById("messages"),typing=document.getElementById("typing");
+const chatForm=document.getElementById("chatForm"),messageBox=document.getElementById("messageBox"),sendButton=document.getElementById("sendButton"),messages=document.getElementById("messages"),typing=document.getElementById("typing");
 function scrollMessages(){if(!messages)return;requestAnimationFrame(()=>messages.scrollTop=messages.scrollHeight)}
 function escapeHtml(value){const div=document.createElement("div");div.textContent=value??"";return div.innerHTML}
 function addMessage(role,content,timeText="Just now"){if(!messages)return;const row=document.createElement("div");row.className=`message-row ${role}`;const avatar=role==="user"?"YOU":"AI";row.innerHTML=`<div class="message"><div class="message-avatar ${role==="user"?'user-avatar':''}">${avatar}</div><div><div class="bubble ${role==="user"?'user-bubble':''}">${escapeHtml(content)}</div><div class="message-time">${escapeHtml(timeText)}</div></div></div>`;messages.appendChild(row);scrollMessages()}
@@ -86,12 +107,74 @@ function hideTyping(){if(typing)typing.style.display="none"}
 function setSending(isSending){if(!sendButton)return;sendButton.disabled=isSending;sendButton.innerHTML=isSending?"…":"<span>↑</span>"}
 function setAgentStatus(text){const badge=document.querySelector(".ai-agent-badge span:last-child");if(badge)badge.textContent=text}
 function handleAgentAction(result){if(!result||result.type!=="frontend_action")return false;const routes={open_dashboard:`/business/${businessId}`,open_orders:`/business/${businessId}/orders`,open_customers:`/business/${businessId}/customers`,open_menu:`/business/${businessId}/menu/create`,open_ai:`/business/${businessId}/ai`,open_settings:`/business/${businessId}/settings`};const url=routes[result.action];if(url){window.location.href=url;return true}return false}
-async function sendMessage(messageOverride=null){const message=(messageOverride??messageBox?.value??"").trim(),phone=(phoneInput?.value??"").trim();if(!message){messageBox?.focus();return}if(!phone){phoneInput?.focus();return}if(!businessId){addMessage("ai","I couldn't determine which business this chat belongs to.");return}addMessage("user",message);if(messageBox)messageBox.value="";showTyping();setSending(true);setAgentStatus("Agent Working");try{const response=await fetch("/api/agent/chat",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},credentials:"same-origin",body:JSON.stringify({business_id:Number(businessId),phone:phone,message:message})});let data=null;try{data=await response.json()}catch{data=null}if(!response.ok||!data)throw new Error(data?.error||data?.message||"The AI request failed.");if(data.message)addMessage("ai",data.message);else if(data.type==="frontend_action")addMessage("ai","Done.");else addMessage("ai","The agent completed the request.");if(data.type==="frontend_action")setTimeout(()=>handleAgentAction(data),250)}catch(error){addMessage("ai",error?.message||"I couldn't connect to the AI agent. Please try again.")}finally{hideTyping();setSending(false);setAgentStatus("Agent Ready");messageBox?.focus();scrollMessages()}}
+async function sendMessage(messageOverride=null){
+    const message=(messageOverride??messageBox?.value??"").trim();
+
+    if(!message){
+        messageBox?.focus();
+        return;
+    }
+
+    if(!businessId){
+        addMessage("ai","I couldn't determine which business this chat belongs to.");
+        return;
+    }
+
+    addMessage("user",message);
+    if(messageBox) messageBox.value="";
+
+    showTyping();
+    setSending(true);
+    setAgentStatus("Agent Working");
+
+    try{
+        const response=await fetch("/api/agent/playground",{
+            method:"POST",
+            headers:{
+                "Content-Type":"application/json",
+                "Accept":"application/json",
+                "X-CSRFToken":document.querySelector('meta[name="csrf-token"]')?.content || ""
+            },
+            credentials:"same-origin",
+            body:JSON.stringify({
+                business_id:Number(businessId),
+                message:message
+            })
+        });
+
+        let data=null;
+        try{
+            data=await response.json();
+        }catch{
+            data=null;
+        }
+
+        if(!response.ok || !data || !data.success){
+            throw new Error(data?.error || "The AI playground request failed.");
+        }
+
+        if(data.message){
+            addMessage("ai",data.message);
+        }
+
+        if(data.type==="frontend_action"){
+            setTimeout(()=>handleAgentAction(data),250);
+        }
+
+    }catch(error){
+        addMessage("ai",error?.message || "I couldn't connect to the AI agent.");
+    }finally{
+        hideTyping();
+        setSending(false);
+        setAgentStatus("Agent Ready");
+        messageBox?.focus();
+        scrollMessages();
+    }
+}
 function sendQuickMessage(message){sendMessage(message)}
 if(chatForm)chatForm.addEventListener("submit",e=>{e.preventDefault();sendMessage()});
 if(messageBox)messageBox.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}});
 document.querySelectorAll("[data-agent-action]").forEach(button=>button.addEventListener("click",()=>handleAgentAction({type:"frontend_action",action:button.dataset.agentAction})));
 if(messages)requestAnimationFrame(()=>messages.scrollTop=messages.scrollHeight);
 </script>
-{% if frontend_action %}<script>document.addEventListener("DOMContentLoaded",function(){handleAgentAction({type:"frontend_action",action:{{ frontend_action|tojson }}})});</script>{% endif %}
 {% endblock %}

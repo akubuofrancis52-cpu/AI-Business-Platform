@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from database.db import db
 
@@ -6,6 +6,20 @@ from database.db import db
 class Order(db.Model):
 
     __tablename__ = "order"
+
+    __table_args__ = (
+        db.Index(
+            "uq_order_pending_order_id",
+            "pending_order_id",
+            unique=True,
+        ),
+        db.Index(
+            "ix_order_live_alert_ack",
+            "business_id",
+            "status",
+            "staff_acknowledged_at",
+        ),
+    )
 
     id = db.Column(
         db.Integer,
@@ -27,14 +41,54 @@ class Order(db.Model):
         nullable=True
     )
 
+    fulfillment_type = db.Column(
+        db.String(20),
+        nullable=True,
+        default="delivery"
+    )
+
+    delivery_instructions = db.Column(
+        db.String(500),
+        nullable=True
+    )
+
+    # Immutable fulfilment quote snapshot captured at order confirmation.
+    delivery_fee = db.Column(db.Float, nullable=False, default=0)
+    delivery_fee_taxable = db.Column(db.Boolean, nullable=False, default=False)
+    delivery_fee_tax_amount = db.Column(db.Float, nullable=False, default=0)
+    delivery_zone = db.Column(db.String(120), nullable=True)
+    estimated_prep_time_minutes = db.Column(db.Integer, nullable=True)
+
     total_price = db.Column(
         db.Float,
         nullable=False
     )
 
+    # Immutable pricing snapshot captured when the quote/order is created.
+    items_subtotal = db.Column(db.Float, nullable=True)
+    tax_amount = db.Column(db.Float, nullable=True)
+    tax_rate = db.Column(db.Float, nullable=True)
+    tax_enabled = db.Column(db.Boolean, nullable=True)
+    tax_inclusive = db.Column(db.Boolean, nullable=True)
+    currency_code = db.Column(db.String(3), nullable=True)
+    currency_symbol = db.Column(db.String(10), nullable=True)
+
     status = db.Column(
         db.String(50),
         default="Pending"
+    )
+
+    # A durable staff acknowledgement prevents the Live Order Desk from
+    # replaying an alert after refresh, reconnect, or server restart.
+    staff_acknowledged_at = db.Column(
+        db.DateTime,
+        nullable=True,
+    )
+
+    staff_acknowledged_by = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
     )
 
     # ==========================================================
@@ -73,7 +127,57 @@ class Order(db.Model):
 
     created_at = db.Column(
         db.DateTime,
-        default=datetime.utcnow,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=True
+    )
+
+    accepted_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    preparing_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    ready_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    out_for_delivery_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    delivered_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    completed_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    rejected_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    cancelled_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    rejection_reason = db.Column(
+        db.String(500),
+        nullable=True
+    )
+
+    cancellation_reason = db.Column(
+        db.String(500),
         nullable=True
     )
 
@@ -85,6 +189,11 @@ class Order(db.Model):
         db.Integer,
         db.ForeignKey("customer.id"),
         nullable=True
+    )
+
+    pending_order_id = db.Column(
+        db.Integer,
+        nullable=True,
     )
 
     business_id = db.Column(
@@ -126,7 +235,7 @@ class Order(db.Model):
         self.payment_status = "Paid"
 
         if not self.paid_at:
-            self.paid_at = datetime.utcnow()
+            self.paid_at = datetime.now(timezone.utc)
 
         if payment_method:
             self.payment_method = payment_method

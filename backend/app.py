@@ -1,24 +1,38 @@
-from sqlalchemy import func, case, and_
-from sqlalchemy.orm import selectinload
 import os
 import re
+import json
 import time
+import hashlib
+import hmac
+from uuid import uuid4
+from pathlib import Path
+from contextlib import contextmanager
+
 import requests
 from dotenv import load_dotenv
+
+# Resolve the backend environment file independently of the caller's cwd.
+# Existing process/deployment environment variables always take precedence.
+load_dotenv(
+    dotenv_path=Path(__file__).resolve().parent / ".env",
+    override=False,
+)
+
+from sqlalchemy import func, case, and_, or_, text
+from sqlalchemy.orm import selectinload
 from services.ai.agent import detect_customer_language
 from services.order_lifecycle import allowed_next_statuses, transition_order
 
-load_dotenv()
-
 from langdetect import detect, DetectorFactory
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from sqlalchemy.orm import load_only
 
 from flask import (
     Flask,
+    g,
     render_template,
     request,
     redirect,
@@ -27,15 +41,27 @@ from flask import (
     url_for
 )
 
+from flask_wtf.csrf import CSRFError, CSRFProtect
+
 from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
 
 from database.db import db
+from services.ai.execution_context import ORDER_MUTATIONS_ALLOWED
 
 from models.user import User
+from models.login_throttle import LoginThrottle
+from models.rate_limit_bucket import RateLimitBucket
 from models.business import Business
+from models.business_settings import BusinessSettings
+from services.customer_service import get_or_create_customer
+from services.business_config import (
+    ensure_business_settings,
+    get_business_currency_symbol,
+)
+from services.payments.payment_integrity import requires_paydunya_confirmation
 from models.menu import Menu
 from models.order import Order
 from models.payment import Payment
@@ -50,15 +76,13 @@ from models.pending_order import PendingOrder
 from models.support_ticket import SupportTicket
 from models.customer_interaction import CustomerInteraction
 from models.inventory_reservation import InventoryReservation
+from models.whatsapp_message import WhatsAppMessage
+from models.turn_effect import TurnEffect
 from services.inventory import reserve_inventory_for_order, consume_inventory_for_order, release_inventory_for_order
 from threading import Thread
 
 from services.ai.prompt_builder import build_restaurant_prompt
 from services.ai.openai_provider import OpenAIProvider
-from services.ai.voice_transcriber import (
-    transcribe_audio
-)
-
 
 from services.ai.order_modifier import (
     interpret_order_request
@@ -99,9 +123,9 @@ def send_n8n_webhook_async(
 
     try:
 
-        app.logger.warning(
-            "[n8n] Background webhook → %s",
-            n8n_webhook_url
+        app.logger.info(
+            "[n8n] Optional webhook delivery started (message_id=%s).",
+            message_id,
         )
 
         response = requests.post(
@@ -124,16 +148,14 @@ def send_n8n_webhook_async(
             )
         else:
             app.logger.warning(
-                "[n8n] Webhook returned %s: %s",
+                "[n8n] Webhook returned HTTP %s.",
                 response.status_code,
-                response.text[:500],
             )
 
     except Exception as exc:
-
         app.logger.warning(
-            "[n8n] Optional webhook unavailable: %s",
-            exc,
+            "[n8n] Optional webhook unavailable (%s).",
+            type(exc).__name__,
         )
 
 WHATSAPP_IN_FLIGHT = set()
@@ -178,16 +200,33 @@ app = Flask(__name__)
 # APPLICATION CONFIG
 # ============================================================
 
-app.secret_key = os.environ.get(
-    "SECRET_KEY",
-    "dev-only-change-me"
+from security_config import (
+    load_required_secret_key,
+    resolve_session_cookie_secure,
+    resolve_csrf_enabled,
 )
 
+app.config["SECRET_KEY"] = load_required_secret_key()
 
-database_url = os.environ.get(
-    "DATABASE_URL",
-    "sqlite:///business.db"
+
+APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
+database_url = os.environ.get("DATABASE_URL", "").strip()
+from database_safety import validate_development_database_target
+
+validate_development_database_target(
+    APP_ENV,
+    database_url,
+    os.environ.get("DEVELOPMENT_DATABASE_ALLOWED_HOSTS", ""),
 )
+if not database_url:
+    if APP_ENV in {"production", "prod"}:
+        raise RuntimeError("DATABASE_URL is required in production; refusing SQLite fallback.")
+    database_url = "sqlite:///business.db"
+
+if APP_ENV in {"production", "prod"} and not database_url.startswith(
+    ("postgres://", "postgresql://", "postgresql+psycopg://")
+):
+    raise RuntimeError("Production requires PostgreSQL via psycopg; SQLite and other database dialects are not accepted.")
 
 # Render/PostgreSQL may provide a plain postgres URL.
 # Explicitly use Psycopg 3 when PostgreSQL is detected.
@@ -223,27 +262,177 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 # This avoids repeatedly establishing a new PostgreSQL connection
 # and detects stale connections before using them.
 
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-    "pool_size": 5,
-    "max_overflow": 2,
-    "pool_timeout": 5,
-    "pool_recycle": 1800,
-    "pool_pre_ping": True,
-}
+if database_url.startswith("sqlite:"):
+    # SQLite does not support the PostgreSQL QueuePool sizing options.
+    # check_same_thread=False permits isolated test sessions in worker threads.
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "connect_args": {"check_same_thread": False},
+    }
+else:
+    def _bounded_env_int(name, default, minimum, maximum):
+        raw = os.environ.get(name, str(default))
+        try:
+            value = int(raw)
+        except ValueError as exc:
+            raise RuntimeError(f"{name} must be an integer.") from exc
+        if value < minimum or value > maximum:
+            raise RuntimeError(f"{name} must be between {minimum} and {maximum}.")
+        return value
+
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "pool_size": _bounded_env_int("DB_POOL_SIZE", 3, 1, 20),
+        "max_overflow": _bounded_env_int("DB_MAX_OVERFLOW", 1, 0, 20),
+        "pool_timeout": _bounded_env_int("DB_POOL_TIMEOUT", 5, 1, 60),
+        "pool_recycle": _bounded_env_int("DB_POOL_RECYCLE", 1800, 60, 86400),
+        "pool_pre_ping": True,
+        "connect_args": {
+            "connect_timeout": _bounded_env_int("DB_CONNECT_TIMEOUT", 10, 1, 60),
+        },
+    }
 
 app.config["SESSION_COOKIE_HTTPONLY"] = True
+# Authenticated browser sessions are persistent only for a bounded period.
+# Flask refreshes the signed session expiry on activity; the 12-hour lifetime
+# prevents indefinitely valid browser sessions after inactivity.
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 
 app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get(
     "SESSION_COOKIE_SAMESITE",
     "Lax"
 )
 
-app.config["SESSION_COOKIE_SECURE"] = (
-    os.environ.get(
-        "SESSION_COOKIE_SECURE",
-        "false"
-    ).lower() == "true"
+app.config["SESSION_COOKIE_SECURE"] = resolve_session_cookie_secure()
+app.config["WTF_CSRF_ENABLED"] = resolve_csrf_enabled()
+app.config["PREFERRED_URL_SCHEME"] = "https" if APP_ENV in {"production", "prod"} else "http"
+trusted_hosts = [
+    host.strip()
+    for host in os.environ.get("TRUSTED_HOSTS", "").split(",")
+    if host.strip()
+]
+if APP_ENV in {"production", "prod"} and not trusted_hosts:
+    raise RuntimeError("TRUSTED_HOSTS must list the public production hostnames.")
+if trusted_hosts:
+    app.config["TRUSTED_HOSTS"] = trusted_hosts
+rate_limits_enabled = (
+    os.environ.get("RATE_LIMITS_ENABLED", "true").strip().lower()
+    in {"1", "true", "yes", "on"}
 )
+if APP_ENV in {"production", "prod"} and not rate_limits_enabled:
+    raise RuntimeError("RATE_LIMITS_ENABLED cannot be disabled in production.")
+app.config["RATE_LIMITS_ENABLED"] = rate_limits_enabled and APP_ENV not in {"test"}
+app.config["WTF_CSRF_TIME_LIMIT"] = 3600
+app.config["WTF_CSRF_HEADERS"] = ["X-CSRFToken", "X-CSRF-Token"]
+
+csrf = CSRFProtect(app)
+
+
+@app.before_request
+def assign_request_id():
+    """Attach a safe correlation ID and start request timing."""
+    supplied = (request.headers.get("X-Request-ID") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", supplied):
+        supplied = uuid4().hex
+    g.request_id = supplied
+    g.request_started_at = time.perf_counter()
+
+
+PUBLIC_RATE_LIMITS = {
+    # The login handler also has its own stricter email+IP failure bucket.
+    "login": (30, 900),
+    "register": (5, 3600),
+    "demo": (30, 600),
+    "demo_trial": (60, 600),
+    "demo_chat": (10, 60),
+    "demo_reset": (5, 600),
+}
+
+
+@app.before_request
+def enforce_public_rate_limits():
+    if not app.config.get("RATE_LIMITS_ENABLED", True):
+        return None
+    rule = PUBLIC_RATE_LIMITS.get(request.endpoint)
+    if rule is None:
+        return None
+    remote_addr = request.remote_addr or ""
+    if not remote_addr:
+        return {"success": False, "error": "Request could not be safely rate limited."}, 503
+    limit, window_seconds = rule
+    try:
+        from services.rate_limiter import consume_rate_limit
+        allowed, retry_after, count = consume_rate_limit(
+            secret_key=app.config["SECRET_KEY"],
+            endpoint=request.endpoint,
+            remote_addr=remote_addr,
+            limit=limit,
+            window_seconds=window_seconds,
+        )
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.error(
+            "Persistent request rate limiter unavailable (endpoint=%s, request_id=%s, error_type=%s).",
+            request.endpoint,
+            getattr(g, "request_id", "unknown"),
+            type(exc).__name__,
+        )
+        return {"success": False, "error": "Request protection is temporarily unavailable."}, 503
+    if not allowed:
+        app.logger.warning(
+            "Request rate limit exceeded (endpoint=%s, request_id=%s).",
+            request.endpoint,
+            getattr(g, "request_id", "unknown"),
+        )
+        response = app.make_response((
+            {"success": False, "error": "Too many requests. Please try again later."}
+            if request.path.startswith("/api/") or request.is_json
+            else "Too many requests. Please try again later.",
+            429,
+        ))
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    return None
+
+
+@app.after_request
+def expose_request_id(response):
+    """Return the correlation ID and emit a privacy-safe request event."""
+    request_id = getattr(g, "request_id", None)
+    if request_id:
+        response.headers["X-Request-ID"] = request_id
+
+    started_at = getattr(g, "request_started_at", None)
+    duration_ms = (
+        round((time.perf_counter() - started_at) * 1000, 2)
+        if started_at is not None else None
+    )
+    event = {
+        "event": "http_request_completed",
+        "request_id": request_id,
+        "method": request.method,
+        "endpoint": request.endpoint,
+        # Use the route template, never a concrete path that may contain
+        # signed demo tokens or other bearer-like path parameters.
+        "path": request.url_rule.rule if request.url_rule else "unmatched",
+        "status_code": response.status_code,
+        "duration_ms": duration_ms,
+        "authenticated": bool(session.get("user_id")),
+    }
+    business_id = (request.view_args or {}).get("business_id")
+    if business_id is not None:
+        event["business_id"] = business_id
+    app.logger.info(json.dumps(event, sort_keys=True, separators=(",", ":")))
+    if APP_ENV in {"production", "prod"}:
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000",
+            )
+    return response
+
 
 
 db.init_app(app)
@@ -255,7 +444,12 @@ db.init_app(app)
 
 WHATSAPP_VERIFY_TOKEN = os.environ.get(
     "WHATSAPP_VERIFY_TOKEN",
-    "my_verify_token"
+    ""
+)
+
+WHATSAPP_APP_SECRET = os.environ.get(
+    "WHATSAPP_APP_SECRET",
+    ""
 )
 
 WHATSAPP_TOKEN = os.environ.get(
@@ -336,30 +530,50 @@ PAYMENT_PAID = "Paid"
 # ============================================================
 
 def send_whatsapp_message(
+    business_id,
     to_phone,
-    message_text
+    message_text,
+    inbound_message_id=None,
 ):
+    """Send a text reply using the restaurant's own WhatsApp number."""
 
-    """Send a text reply through WhatsApp Cloud API."""
-
-    if (
-        not WHATSAPP_TOKEN
-        or not WHATSAPP_PHONE_NUMBER_ID
-    ):
-
+    if not WHATSAPP_TOKEN:
         app.logger.warning(
-            "WhatsApp credentials are not configured."
+            "WhatsApp access token is not configured."
         )
-
         return False
 
     try:
+        business = Business.query.filter_by(
+            id=business_id
+        ).first()
+
+        if business is None:
+            app.logger.error(
+                "[WHATSAPP SEND] Business %s does not exist.",
+                business_id,
+            )
+            return False
+
+        phone_number_id = getattr(
+            business,
+            "whatsapp_phone_number_id",
+            None,
+        )
+
+        if not phone_number_id:
+            app.logger.error(
+                "[WHATSAPP SEND] Business %s has no "
+                "WhatsApp phone number ID configured.",
+                business_id,
+            )
+            return False
 
         import requests
 
         url = (
             f"https://graph.facebook.com/v23.0/"
-            f"{WHATSAPP_PHONE_NUMBER_ID}/messages"
+            f"{phone_number_id}/messages"
         )
 
         _wa_start = time.perf_counter()
@@ -383,7 +597,12 @@ def send_whatsapp_message(
                 "type": "text",
                 "text": {
                     "body": message_text
-                }
+                },
+                **(
+                    {"biz_opaque_callback_data": str(inbound_message_id)[:512]}
+                    if inbound_message_id
+                    else {}
+                ),
             },
 
             timeout=10
@@ -396,12 +615,24 @@ def send_whatsapp_message(
         )
 
         if response.ok:
-            return True
+            try:
+                response_payload = response.json()
+            except (TypeError, ValueError):
+                response_payload = {}
+            messages = response_payload.get("messages") if isinstance(response_payload, dict) else None
+            provider_message_id = (
+                messages[0].get("id")
+                if isinstance(messages, list) and messages and isinstance(messages[0], dict)
+                else None
+            )
+            return {
+                "success": True,
+                "provider_message_id": provider_message_id,
+            }
 
         app.logger.error(
-            "WhatsApp API error %s: %s",
+            "WhatsApp API returned HTTP %s.",
             response.status_code,
-            response.text[:1000]
         )
 
         return False
@@ -418,231 +649,116 @@ def send_whatsapp_message(
 # WHATSAPP AUDIO TRANSCRIPTION
 # ============================================================
 
-def download_whatsapp_audio(
-    media_id
-):
-    """
-    Download a WhatsApp audio file from Meta.
-    Returns the local temporary file path.
-    """
+WHATSAPP_AUDIO_MAX_BYTES = 16 * 1024 * 1024
+WHATSAPP_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
-    if (
-        not WHATSAPP_TOKEN
-        or not media_id
-    ):
+
+def _download_whatsapp_media(media_id, allowed_mime_prefix, max_bytes):
+    """Fetch a Meta media object with URL, MIME and size validation."""
+    from urllib.parse import urlparse
+
+    if not WHATSAPP_TOKEN or not media_id:
+        raise RuntimeError("WhatsApp credentials or media ID are missing.")
+
+    metadata_response = requests.get(
+        f"https://graph.facebook.com/v23.0/{media_id}",
+        headers={"Authorization": f"Bearer {WHATSAPP_TOKEN}"},
+        timeout=10,
+    )
+    if not metadata_response.ok:
         raise RuntimeError(
-            "WhatsApp credentials or media ID are missing."
+            f"WhatsApp media metadata request failed ({metadata_response.status_code})."
         )
 
-    import os
-    import tempfile
-    import requests
+    metadata = metadata_response.json()
+    download_url = metadata.get("url")
+    mime_type = (metadata.get("mime_type") or "").split(";")[0].strip().lower()
+    if not download_url or not mime_type.startswith(allowed_mime_prefix):
+        raise RuntimeError("WhatsApp media URL or MIME type is invalid.")
 
+    parsed_url = urlparse(download_url)
+    host = (parsed_url.hostname or "").lower()
+    trusted_host = (
+        host == "fbsbx.com"
+        or host.endswith(".fbsbx.com")
+        or host == "fbcdn.net"
+        or host.endswith(".fbcdn.net")
+    )
+    if parsed_url.scheme != "https" or not trusted_host:
+        raise RuntimeError("WhatsApp returned an untrusted media download URL.")
+
+    response = requests.get(
+        download_url,
+        headers={"Authorization": f"Bearer {WHATSAPP_TOKEN}"},
+        timeout=30,
+        stream=True,
+        allow_redirects=False,
+    )
+    if not response.ok:
+        response.close()
+        raise RuntimeError(
+            f"WhatsApp media download failed ({response.status_code})."
+        )
+
+    content_length = response.headers.get("Content-Length")
+    if content_length:
+        try:
+            if int(content_length) > max_bytes:
+                response.close()
+                raise RuntimeError("WhatsApp media exceeds the allowed size.")
+        except ValueError:
+            response.close()
+            raise RuntimeError("WhatsApp media has an invalid content length.")
+
+    content = bytearray()
     try:
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            content.extend(chunk)
+            if len(content) > max_bytes:
+                raise RuntimeError("WhatsApp media exceeds the allowed size.")
+    finally:
+        response.close()
 
-        # ----------------------------------------------------
-        # STEP 1: GET MEDIA URL
-        # ----------------------------------------------------
+    if not content:
+        raise RuntimeError("WhatsApp returned an empty media file.")
 
-        media_url = (
-            f"https://graph.facebook.com/v23.0/"
-            f"{media_id}"
-        )
+    return bytes(content), mime_type
 
-        media_response = requests.get(
-            media_url,
-            headers={
-                "Authorization":
-                    f"Bearer {WHATSAPP_TOKEN}"
-            },
-            timeout=10
-        )
 
-        if not media_response.ok:
+def download_whatsapp_audio(media_id):
+    """Download a validated WhatsApp audio file to a private temp file."""
+    import tempfile
 
-            app.logger.error(
-                "WhatsApp media lookup failed %s: %s",
-                media_response.status_code,
-                media_response.text[:1000]
-            )
-
-            raise RuntimeError(
-                "Could not retrieve WhatsApp audio."
-            )
-
-        media_data = (
-            media_response.json()
-        )
-
-        download_url = (
-            media_data.get("url")
-        )
-
-        if not download_url:
-
-            raise RuntimeError(
-                "WhatsApp did not return an audio URL."
-            )
-
-        # ----------------------------------------------------
-        # STEP 2: DOWNLOAD AUDIO
-        # ----------------------------------------------------
-
-        audio_response = requests.get(
-            download_url,
-            headers={
-                "Authorization":
-                    f"Bearer {WHATSAPP_TOKEN}"
-            },
-            timeout=30
-        )
-
-        if not audio_response.ok:
-
-            app.logger.error(
-                "WhatsApp audio download failed %s: %s",
-                audio_response.status_code,
-                audio_response.text[:1000]
-            )
-
-            raise RuntimeError(
-                "Could not download WhatsApp audio."
-            )
-
-        # ----------------------------------------------------
-        # STEP 3: SAVE TEMPORARILY
-        # ----------------------------------------------------
-
-        temp_file = tempfile.NamedTemporaryFile(
-            delete=False,
-            suffix=".ogg"
-        )
-
-        temp_file.write(
-            audio_response.content
-        )
-
+    audio_bytes, mime_type = _download_whatsapp_media(
+        media_id,
+        "audio/",
+        WHATSAPP_AUDIO_MAX_BYTES,
+    )
+    suffix = ".ogg" if mime_type in {"audio/ogg", "audio/opus"} else ".audio"
+    temp_file = tempfile.NamedTemporaryFile(
+        mode="wb",
+        delete=False,
+        suffix=suffix,
+    )
+    try:
+        temp_file.write(audio_bytes)
+        return temp_file.name
+    finally:
         temp_file.close()
 
-        return temp_file.name
 
-    except Exception:
-
-        app.logger.exception(
-            "WhatsApp audio download failed."
-        )
-
-        raise
-
-
-def download_whatsapp_image(
-    media_id
-):
-    """
-    Download a WhatsApp image from Meta.
-
-    Returns:
-        tuple:
-            image_bytes,
-            mime_type
-    """
-
-    if (
-        not WHATSAPP_TOKEN
-        or not media_id
-    ):
-        raise RuntimeError(
-            "WhatsApp credentials or media ID are missing."
-        )
-
-    try:
-
-        media_url = (
-            f"https://graph.facebook.com/v23.0/"
-            f"{media_id}"
-        )
-
-        media_response = requests.get(
-            media_url,
-            headers={
-                "Authorization":
-                    f"Bearer {WHATSAPP_TOKEN}"
-            },
-            timeout=10
-        )
-
-        if not media_response.ok:
-
-            app.logger.error(
-                "WhatsApp image media lookup failed %s: %s",
-                media_response.status_code,
-                media_response.text[:1000]
-            )
-
-            raise RuntimeError(
-                "Could not retrieve WhatsApp image."
-            )
-
-        media_data = (
-            media_response.json()
-        )
-
-        download_url = (
-            media_data.get("url")
-        )
-
-        mime_type = (
-            media_data.get(
-                "mime_type",
-                "image/jpeg"
-            )
-        )
-
-        if not download_url:
-
-            raise RuntimeError(
-                "WhatsApp did not return an image URL."
-            )
-
-        image_response = requests.get(
-            download_url,
-            headers={
-                "Authorization":
-                    f"Bearer {WHATSAPP_TOKEN}"
-            },
-            timeout=30
-        )
-
-        if not image_response.ok:
-
-            app.logger.error(
-                "WhatsApp image download failed %s: %s",
-                image_response.status_code,
-                image_response.text[:1000]
-            )
-
-            raise RuntimeError(
-                "Could not download WhatsApp image."
-            )
-
-        if not image_response.content:
-
-            raise RuntimeError(
-                "WhatsApp returned an empty image."
-            )
-
-        return (
-            image_response.content,
-            mime_type
-        )
-
-    except Exception:
-
-        app.logger.exception(
-            "WhatsApp image download failed."
-        )
-
-        raise
+def download_whatsapp_image(media_id):
+    """Download a validated WhatsApp image and return bytes plus MIME type."""
+    image_bytes, mime_type = _download_whatsapp_media(
+        media_id,
+        "image/",
+        WHATSAPP_IMAGE_MAX_BYTES,
+    )
+    if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise RuntimeError("WhatsApp image format is not supported.")
+    return image_bytes, mime_type
 
 
 def process_whatsapp_audio(
@@ -655,7 +771,6 @@ def process_whatsapp_audio(
     """
 
     import os
-    import shutil
 
     audio_path = None
 
@@ -663,16 +778,6 @@ def process_whatsapp_audio(
 
         audio_path = download_whatsapp_audio(
             media_id
-        )
-
-        shutil.copy(
-            audio_path,
-            "/tmp/whatsapp-test.ogg"
-        )
-
-        app.logger.info(
-            "Saved WhatsApp audio test file: %s",
-            audio_path
         )
 
         transcript = transcribe_audio(
@@ -755,11 +860,6 @@ def transcribe_audio(
             raise RuntimeError(
                 "Groq returned an empty transcription."
             )
-
-        app.logger.info(
-            "[VOICE] Groq transcript: %s",
-            text
-        )
 
         return text
 
@@ -908,7 +1008,7 @@ def mark_order_as_paid(
 
     order.payment_status = PAYMENT_PAID
 
-    order.paid_at = datetime.utcnow()
+    order.paid_at = datetime.now(timezone.utc)
 
     if payment_method:
 
@@ -945,6 +1045,20 @@ def mark_order_as_unpaid(order):
 # CENTRAL AI AGENT HELPER
 # ============================================================
 
+def _log_agent_observability_event(event_name, business_id, **fields):
+    """Emit structured, privacy-safe agent lifecycle telemetry."""
+    payload = {
+        "event": event_name,
+        "business_id": int(business_id),
+        "request_id": getattr(g, "request_id", None),
+    }
+    allowed_fields = {
+        "stage", "outcome", "duration_ms", "error_type", "provider", "tool_name"
+    }
+    payload.update({key: value for key, value in fields.items() if key in allowed_fields})
+    app.logger.info(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+
+
 def run_customer_agent(
     business,
     phone,
@@ -960,37 +1074,17 @@ def run_customer_agent(
 
     _rca_start = time.perf_counter()
 
-    customer = Customer.query.filter_by(
+    customer, _customer_created = get_or_create_customer(
+        business_id=business.id,
         phone=phone,
-        business_id=business.id
-    ).first()
-
-    app.logger.warning(
-        "[PERF RCA] customer lookup: %.3fs",
-        time.perf_counter() - _rca_start,
+        name=customer_name or "New Customer",
+        language="English",
     )
 
-    if not customer:
-
-        customer = Customer(
-            name=customer_name or "New Customer",
-            phone=phone,
-            language="English",
-            business_id=business.id
-        )
-
-        db.session.add(customer)
-
-        db.session.flush()
-        
-    elif (
-        customer_name
-        and (
-            not customer.name
-            or customer.name == "New Customer"
-        )
-    ):
-        customer.name = customer_name
+    app.logger.warning(
+        "[PERF RCA] customer lookup/create: %.3fs",
+        time.perf_counter() - _rca_start,
+    )
 
 
     # ========================================================
@@ -1184,20 +1278,43 @@ def run_customer_agent(
         ]
 
     _rca_stage = time.perf_counter()
-
-    result = run_agent(
+    _log_agent_observability_event(
+        "agent_execution_started",
         business.id,
-        customer.phone,
-        message,
-        detected_language,
-        history,
-        image_context,
-        customer=customer,
+        stage="run_agent",
     )
+    try:
+        result = run_agent(
+            business.id,
+            customer.phone,
+            message,
+            detected_language,
+            history,
+            image_context,
+            customer=customer,
+        )
+    except Exception as exc:
+        _log_agent_observability_event(
+            "agent_execution_failed",
+            business.id,
+            stage="run_agent",
+            outcome="error",
+            duration_ms=round((time.perf_counter() - _rca_stage) * 1000, 2),
+            error_type=type(exc).__name__,
+        )
+        raise
 
+    _agent_duration_ms = round((time.perf_counter() - _rca_stage) * 1000, 2)
+    _log_agent_observability_event(
+        "agent_execution_completed",
+        business.id,
+        stage="run_agent",
+        outcome="success",
+        duration_ms=_agent_duration_ms,
+    )
     app.logger.warning(
         "[PERF RCA] run_agent: %.3fs",
-        time.perf_counter() - _rca_stage,
+        _agent_duration_ms / 1000,
     )
 
     if not isinstance(
@@ -1225,7 +1342,9 @@ def run_customer_agent(
         response=response_message
     )
 
-    db.session.add(conversation)
+    from services.turn_idempotency import add_conversation_once
+    from services.whatsapp_lease import current_whatsapp_message_id
+    add_conversation_once(conversation, current_whatsapp_message_id())
 
     _rca_stage = time.perf_counter()
 
@@ -1253,60 +1372,76 @@ def run_customer_agent(
 # ============================================================
 
 def find_whatsapp_business(value):
-
     """
-    Resolve business from Meta phone_number_id.
+    Resolve a restaurant strictly by Meta phone_number_id.
 
-    Older databases/models without the WhatsApp column
-    safely fall back to the first registered business.
+    Unknown or missing IDs must never be assigned to another
+    restaurant in a multi-tenant environment.
     """
 
     metadata = (
-        value.get(
-            "metadata",
-            {}
-        )
+        value.get("metadata", {})
         if isinstance(value, dict)
         else {}
     )
 
-    phone_number_id = metadata.get(
-        "phone_number_id"
-    )
+    phone_number_id = metadata.get("phone_number_id")
 
-    column = getattr(
-        Business,
-        "whatsapp_phone_number_id",
-        None
-    )
-
-    if (
-        column is not None
-        and phone_number_id
-    ):
-
-        business = Business.query.filter(
-            column == str(
-                phone_number_id
-            )
-        ).first()
-
-        if business:
-
-            return business
-
-    return (
-        Business.query
-        .order_by(
-            Business.id.asc()
+    if not phone_number_id:
+        app.logger.warning(
+            "[WHATSAPP ROUTING] Missing phone_number_id; "
+            "message ignored."
         )
-        .first()
-    )
+        return None
+
+    column = getattr(Business, "whatsapp_phone_number_id", None)
+
+    if column is None:
+        app.logger.error(
+            "[WHATSAPP ROUTING] Business model has no "
+            "whatsapp_phone_number_id column."
+        )
+        return None
+
+    business = Business.query.filter(
+        column == str(phone_number_id)
+    ).first()
+
+    if business is None:
+        app.logger.warning(
+            "[WHATSAPP ROUTING] No restaurant registered for "
+            "phone_number_id=%s; message ignored.",
+            phone_number_id,
+        )
+        return None
+
+    return business
 
 
 # ============================================================
 # HOME
 # ============================================================
+
+@app.route("/health", methods=["GET"])
+@app.route("/health/live", methods=["GET"])
+def health_live():
+    return {"status": "ok"}, 200
+
+
+@app.route("/health/ready", methods=["GET"])
+def health_ready():
+    try:
+        db.session.execute(text("SELECT 1"))
+        return {"status": "ready"}, 200
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning(
+            "Readiness probe failed (request_id=%s, error_type=%s).",
+            getattr(g, "request_id", "unknown"),
+            type(exc).__name__,
+        )
+        return {"status": "not_ready"}, 503
+
 
 @app.route("/")
 def home():
@@ -1723,6 +1858,100 @@ def demo_reset():
     }
 
 # ============================================================
+# LOGIN RATE LIMITING
+# ============================================================
+
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
+LOGIN_FAILURE_BLOCK = timedelta(minutes=15)
+
+
+def _login_throttle_bucket(email, remote_addr):
+    """Hash the normalized email/IP pair; never persist either raw value."""
+    email = (email or "").strip().lower()
+    remote_addr = (remote_addr or "").strip()
+    if not email or not remote_addr:
+        return None
+    material = f"login:{email}:{remote_addr}".encode("utf-8")
+    secret = str(app.config["SECRET_KEY"]).encode("utf-8")
+    return hmac.new(secret, material, hashlib.sha256).hexdigest()
+
+
+def _login_throttle_remaining(bucket_key):
+    if not bucket_key:
+        return 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    bucket = db.session.get(LoginThrottle, bucket_key)
+    if not bucket or not bucket.blocked_until or bucket.blocked_until <= now:
+        return 0
+    return max(1, int((bucket.blocked_until - now).total_seconds() + 0.999))
+
+
+def _record_login_failure(bucket_key):
+    if not bucket_key:
+        return
+    from sqlalchemy.dialects.postgresql import insert as postgres_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    cutoff = now - LOGIN_FAILURE_WINDOW
+    block_until = now + LOGIN_FAILURE_BLOCK
+    dialect = db.engine.dialect.name
+    insert_factory = (
+        postgres_insert if dialect == "postgresql"
+        else sqlite_insert if dialect == "sqlite"
+        else None
+    )
+    if insert_factory is None:
+        raise RuntimeError(
+            f"Persistent login throttling is unsupported for database dialect {dialect}."
+        )
+
+    reset_window = LoginThrottle.window_started_at <= cutoff
+    next_attempts = case(
+        (reset_window, 1),
+        else_=LoginThrottle.attempts + 1,
+    )
+    next_blocked_until = case(
+        (reset_window, None),
+        (LoginThrottle.attempts + 1 >= LOGIN_FAILURE_LIMIT, block_until),
+        else_=LoginThrottle.blocked_until,
+    )
+    statement = insert_factory(LoginThrottle).values(
+        bucket_key=bucket_key,
+        attempts=1,
+        window_started_at=now,
+        blocked_until=None,
+        updated_at=now,
+    ).on_conflict_do_update(
+        index_elements=[LoginThrottle.bucket_key],
+        set_={
+            "attempts": next_attempts,
+            "window_started_at": case(
+                (reset_window, now),
+                else_=LoginThrottle.window_started_at,
+            ),
+            "blocked_until": next_blocked_until,
+            "updated_at": now,
+        },
+    )
+    db.session.execute(statement)
+    db.session.query(LoginThrottle).filter(
+        LoginThrottle.updated_at < now - timedelta(days=1)
+    ).delete(synchronize_session=False)
+    db.session.commit()
+
+
+def _clear_login_failure_bucket(bucket_key):
+    if not bucket_key:
+        return
+    db.session.query(LoginThrottle).filter_by(
+        bucket_key=bucket_key
+    ).delete(synchronize_session=False)
+    db.session.commit()
+
+
+# ============================================================
 # LOGIN
 # ============================================================
 
@@ -1755,6 +1984,20 @@ def login():
                 "login.html"
             )
 
+        throttle_bucket = _login_throttle_bucket(
+            email,
+            request.remote_addr,
+        )
+        retry_after = _login_throttle_remaining(throttle_bucket)
+        if retry_after:
+            flash(
+                "Too many failed sign-in attempts. Try again in 15 minutes.",
+                "error",
+            )
+            return render_template("login.html"), 429, {
+                "Retry-After": str(retry_after),
+            }
+
         user = User.query.filter_by(
             email=email
         ).first()
@@ -1767,8 +2010,12 @@ def login():
             )
         ):
 
+            _clear_login_failure_bucket(throttle_bucket)
+            # Clear pre-authentication state, then issue a fresh bounded
+            # authenticated session. Flask's signed-cookie sessions do not
+            # have a server-side session ID to rotate.
             session.clear()
-
+            session.permanent = True
             session["user_id"] = user.id
 
             flash(
@@ -1780,6 +2027,7 @@ def login():
                 "/dashboard"
             )
 
+        _record_login_failure(throttle_bucket)
         flash(
             "Invalid email or password.",
             "error"
@@ -1844,10 +2092,10 @@ def register():
                 "register.html"
             )
 
-        if len(password) < 6:
+        if len(password) < 12:
 
             flash(
-                "Password must be at least 6 characters.",
+                "Password must be at least 12 characters.",
                 "error"
             )
 
@@ -1989,6 +2237,10 @@ def create_business():
             business
         )
 
+        # Create default configuration for this restaurant.
+        db.session.flush()
+        ensure_business_settings(business.id)
+
         db.session.commit()
 
         return redirect(
@@ -2024,12 +2276,25 @@ def recalculate_order_total(order):
 
         total += item.subtotal
 
-    order.total_price = total
+    from services.order_pricing import recalculate_record_totals
 
-    return total
+    pricing = recalculate_record_totals(order, total)
+    return pricing["total_price"]
 
 
 def order_can_be_modified(order):
+
+    # Never allow changes after payment has been completed.
+    if str(
+        getattr(order, "payment_status", "") or ""
+    ).strip().lower() == "paid":
+        return False
+
+    # A PayDunya token means an invoice has already been
+    # issued using the current order contents and total.
+    # Do not mutate the order underneath that invoice.
+    if getattr(order, "payment_token", None):
+        return False
 
     return order.status in {
         "Pending",
@@ -2503,7 +2768,7 @@ def business_dashboard(
     # that scanned every paid order seven separate times.
     # --------------------------------------------------------
 
-    today = datetime.utcnow().date()
+    today = datetime.now(timezone.utc).date()
 
     chart_start = (
         today
@@ -2742,10 +3007,16 @@ def modify_order(
 
         return "Business not found", 404
 
-    order = Order.query.filter_by(
-        id=order_id,
-        business_id=business.id
-    ).first()
+    order = (
+        Order.query
+        .filter_by(
+            id=order_id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
 
     if not order:
 
@@ -2782,10 +3053,12 @@ def modify_order(
 
         return "Invalid order item.", 400
 
-    item = OrderItem.query.filter_by(
-        id=item_id,
-        order_id=order.id
-    ).first()
+    item = (
+        OrderItem.query
+        .filter_by(id=item_id, order_id=order.id)
+        .with_for_update()
+        .first()
+    )
 
     if not item:
 
@@ -2837,11 +3110,11 @@ def modify_order(
                 400
             )
 
-        if quantity < 1:
-
+        from services.ai.menu_customizations import MAX_ORDER_ITEM_QUANTITY
+        if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
             return (
-                "Quantity must be at least 1.",
-                400
+                f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                400,
             )
 
         item.quantity = quantity
@@ -2856,6 +3129,16 @@ def modify_order(
             "Invalid modification action.",
             400
         )
+
+    # Dashboard edits must preserve the same ingredient reservations as
+    # WhatsApp edits. Locking the order/item above serializes concurrent edits;
+    # this reconciliation commits atomically with the line-item change.
+    from services.inventory import reconcile_inventory_reservations_for_order
+    inventory_result = reconcile_inventory_reservations_for_order(order)
+    if not inventory_result.get("success"):
+        db.session.rollback()
+        reason = inventory_result.get("ingredient_name") or inventory_result.get("reason") or "inventory unavailable"
+        return f"Order change was not saved: {reason}.", 409
 
     db.session.commit()
 
@@ -3219,6 +3502,113 @@ def view_orders(
 
 
 # ============================================================
+# LIVE ORDER DESK API
+# ============================================================
+
+@app.route(
+    "/api/business/<int:business_id>/live-order-alerts",
+    methods=["GET"],
+)
+def live_order_alerts(business_id):
+    """Return pending orders that staff have not acknowledged yet."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return {"success": False, "error": "Authentication required."}, 401
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=user_id,
+    ).first()
+    if business is None:
+        return {"success": False, "error": "Business not found."}, 404
+
+    orders = (
+        Order.query
+        .filter(
+            Order.business_id == business.id,
+            Order.status == "Pending",
+            Order.staff_acknowledged_at.is_(None),
+        )
+        .order_by(Order.created_at.asc(), Order.id.asc())
+        .limit(50)
+        .all()
+    )
+
+    currency_fallback = get_business_currency_symbol(business.id)
+    return {
+        "success": True,
+        "orders": [
+            {
+                "id": order.id,
+                "customer_name": order.customer_name or "Customer",
+                "customer_phone": order.customer_phone or "",
+                "total_price": float(order.total_price or 0),
+                "currency": order.currency_symbol or currency_fallback,
+                "fulfillment_type": order.fulfillment_type or "",
+                "delivery_zone": order.delivery_zone or "",
+                "delivery_fee": float(order.delivery_fee or 0),
+                "estimated_prep_time_minutes": order.estimated_prep_time_minutes,
+                "created_at": (
+                    order.created_at.isoformat()
+                    if order.created_at else None
+                ),
+            }
+            for order in orders
+        ],
+        "server_time": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.route(
+    "/api/business/<int:business_id>/orders/<int:order_id>/acknowledge",
+    methods=["POST"],
+)
+def acknowledge_live_order_alert(business_id, order_id):
+    """Acknowledge one pending order; the operation is idempotent."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return {"success": False, "error": "Authentication required."}, 401
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=user_id,
+    ).first()
+    if business is None:
+        return {"success": False, "error": "Business not found."}, 404
+
+    order = Order.query.filter_by(
+        id=order_id,
+        business_id=business.id,
+    ).first()
+    if order is None:
+        return {"success": False, "error": "Order not found."}, 404
+
+    if order.status != "Pending":
+        return {
+            "success": False,
+            "error": "Only pending orders can be acknowledged from the Live Order Desk.",
+        }, 409
+
+    if order.staff_acknowledged_at is not None:
+        return {
+            "success": True,
+            "already_acknowledged": True,
+            "order_id": order.id,
+        }, 200
+
+    order.staff_acknowledged_at = datetime.now(timezone.utc)
+    order.staff_acknowledged_by = user_id
+    db.session.commit()
+
+    return {
+        "success": True,
+        "already_acknowledged": False,
+        "order_id": order.id,
+        "acknowledged_at": order.staff_acknowledged_at.isoformat(),
+    }, 200
+
+
+# ============================================================
 # UPDATE ORDER STATUS
 # ============================================================
 
@@ -3353,19 +3743,33 @@ def mark_order_paid(
 
         return "Business not found.", 404
 
-    order = Order.query.filter_by(
-        id=order_id,
-        business_id=business.id
-    ).first()
+    order = (
+        Order.query
+        .filter_by(
+            id=order_id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .first()
+    )
 
     if not order:
-
         return "Order not found.", 404
 
-    if order.status == "Cancelled":
+    payment_record = (
+        Payment.query
+        .filter_by(
+            order_id=order.id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .first()
+    )
+
+    if _order_is_cancelled_or_rejected(order):
 
         return (
-            "A cancelled order cannot be marked as paid.",
+            "A cancelled or rejected order cannot be marked as paid.",
             400
         )
 
@@ -3379,16 +3783,53 @@ def mark_order_paid(
         ""
     ).strip()
 
+    # A PayDunya invoice must be finalized by verified provider confirmation,
+    # never by the dashboard's manual-payment control.
+    if (
+        requires_paydunya_confirmation(order, payment_method)
+        or str(getattr(payment_record, "method", "") or "").strip().lower() == "paydunya"
+    ):
+        return (
+            "This order has a PayDunya invoice. Its payment status can only "
+            "be updated after PayDunya confirms the transaction.",
+            400,
+        )
+
+    payment_method = payment_method or "Manual"
+    transaction_id = transaction_id or None
+
     mark_order_as_paid(
-
         order,
-
         payment_method=payment_method,
-
-        transaction_id=transaction_id
+        transaction_id=transaction_id,
     )
 
-    db.session.commit()
+    if payment_record is None:
+        payment_record = Payment(
+            order_id=order.id,
+            business_id=business.id,
+            amount=float(order.total_price or 0),
+            status="Paid",
+            method=payment_method,
+            transaction_id=transaction_id,
+            paid_at=order.paid_at,
+        )
+        db.session.add(payment_record)
+    else:
+        payment_record.amount = float(order.total_price or 0)
+        payment_record.status = "Paid"
+        payment_record.method = payment_method
+        payment_record.transaction_id = transaction_id
+        payment_record.paid_at = order.paid_at
+
+    try:
+        db.session.commit()
+    except Exception as exc:
+        from sqlalchemy.exc import IntegrityError
+        db.session.rollback()
+        if isinstance(exc, IntegrityError) and transaction_id:
+            return "This transaction ID is already associated with another payment.", 409
+        raise
 
     flash(
         f"Order #{order.id} marked as paid.",
@@ -3428,18 +3869,51 @@ def mark_order_unpaid(
 
         return "Business not found.", 404
 
-    order = Order.query.filter_by(
-        id=order_id,
-        business_id=business.id
-    ).first()
+    order = (
+        Order.query
+        .filter_by(
+            id=order_id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .first()
+    )
 
     if not order:
-
         return "Order not found.", 404
 
-    mark_order_as_unpaid(
-        order
+    payment_record = (
+        Payment.query
+        .filter_by(
+            order_id=order.id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .first()
     )
+
+    payment_record_method = str(
+        getattr(payment_record, "method", "") or ""
+    ).strip().lower()
+    if (
+        requires_paydunya_confirmation(order)
+        or payment_record_method == "paydunya"
+    ):
+        return (
+            "This order is linked to PayDunya. Its payment state can only "
+            "be changed through verified PayDunya reconciliation.",
+            400,
+        )
+
+    mark_order_as_unpaid(order)
+
+    # Keep the payment ledger consistent with a manual cash/card correction.
+    # PayDunya-backed records were rejected above and remain provider-owned.
+    if payment_record:
+        payment_record.status = "Pending"
+        payment_record.method = None
+        payment_record.transaction_id = None
+        payment_record.paid_at = None
 
     db.session.commit()
 
@@ -3461,101 +3935,148 @@ def mark_order_unpaid(
     "/business/<int:business_id>/orders/create",
     methods=["GET", "POST"]
 )
-def create_order(
-    business_id
-):
-
+def create_order(business_id):
     if "user_id" not in session:
-
-        return redirect(
-            "/login"
-        )
+        return redirect("/login")
 
     business = Business.query.filter_by(
         id=business_id,
-        owner_id=session["user_id"]
+        owner_id=session["user_id"],
     ).first()
-
     if not business:
+        return "Business not found", 404
 
-        return "Business not found"
+    settings = ensure_business_settings(business.id)
+    menu_items = Menu.query.filter_by(
+        business_id=business.id,
+        available=True,
+    ).order_by(Menu.category.asc(), Menu.name.asc()).all()
 
     if request.method == "POST":
+        customer_name = str(request.form.get("customer_name") or "").strip()
+        customer_phone = str(request.form.get("customer_phone") or "").strip()
+        fulfillment_type = str(request.form.get("fulfillment_type") or "").strip().lower()
+        delivery_address = str(request.form.get("delivery_address") or "").strip()
+        item_ids = request.form.getlist("menu_item_id")
+        quantities = request.form.getlist("quantity")
 
+        if not customer_name or len(customer_name) > 100 or not customer_phone or len(customer_phone) > 50:
+            return "Customer name and phone are required.", 400
+        if len(item_ids) != len(quantities) or not item_ids or len(item_ids) > 50:
+            return "Add between 1 and 50 valid menu items.", 400
+
+        final_items = []
+        items_subtotal = 0.0
+        try:
+            for raw_id, raw_quantity in zip(item_ids, quantities):
+                menu_id = int(raw_id)
+                quantity = int(raw_quantity)
+                if quantity < 1 or quantity > 1000:
+                    raise ValueError("Item quantity must be between 1 and 1000.")
+                menu = Menu.query.filter_by(
+                    id=menu_id, business_id=business.id, available=True,
+                ).with_for_update().first()
+                if menu is None:
+                    raise ValueError("One of the selected menu items is unavailable.")
+                from services.inventory import check_menu_item_stock
+                stock = check_menu_item_stock(menu.id, quantity)
+                if not stock["available"] and stock.get("inventory_configured"):
+                    raise ValueError(f"Insufficient inventory for {menu.name}.")
+                line_total = float(menu.price) * quantity
+                items_subtotal += line_total
+                final_items.append((menu, quantity, line_total))
+        except (TypeError, ValueError) as exc:
+            db.session.rollback()
+            return str(exc) or "Order items are invalid.", 400
+
+        from services.fulfillment_config import validate_fulfillment
+        fulfilment = validate_fulfillment(
+            business.id, fulfillment_type,
+            address=delivery_address, items_subtotal=items_subtotal,
+        )
+        if not fulfilment["success"]:
+            reason = fulfilment.get("reason")
+            if reason == "minimum_order_not_met":
+                return f"The minimum order is {fulfilment['minimum_order_amount']}.", 400
+            if reason == "outside_delivery_zones":
+                return "The delivery address is outside configured delivery zones.", 400
+            if reason in {"delivery_unavailable", "pickup_unavailable"}:
+                return "The selected fulfilment method is unavailable.", 400
+            return "Select a valid fulfilment method and address.", 400
+
+        customer, _created = get_or_create_customer(
+            business_id=business.id, phone=customer_phone,
+            name=customer_name, language="English",
+        )
+        from services.order_pricing import apply_pricing_snapshot
+        pricing = apply_pricing_snapshot
         order = Order(
-
-            customer_name=request.form.get(
-                "customer_name"
-            ),
-
-            customer_phone=request.form.get(
-                "customer_phone"
-            ),
-
-            delivery_address=request.form.get(
-                "delivery_address"
-            ),
-
-            total_price=float(
-                request.form.get(
-                    "total_price"
-                )
-            ),
-
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_id=customer.id,
+            delivery_address=delivery_address if fulfillment_type == "delivery" else None,
+            fulfillment_type=fulfillment_type,
+            delivery_zone=fulfilment.get("zone"),
+            delivery_fee=float(fulfilment.get("fee") or 0),
+            delivery_fee_taxable=bool(fulfilment.get("delivery_fee_taxable")),
+            estimated_prep_time_minutes=fulfilment.get("estimated_prep_time_minutes"),
+            total_price=items_subtotal + float(fulfilment.get("fee") or 0),
             status="Pending",
-
             payment_status=PAYMENT_UNPAID,
-
-            business_id=business.id
+            business_id=business.id,
         )
+        totals = pricing(order, items_subtotal)
+        order.delivery_fee = float(fulfilment.get("fee") or 0)
+        order.total_price = float(totals["total_price"])
+        db.session.add(order)
+        db.session.flush()
 
-        db.session.add(
-            order
-        )
+        for menu, quantity, line_total in final_items:
+            db.session.add(OrderItem(
+                name=menu.name, quantity=quantity, price=float(menu.price),
+                base_price=float(menu.price), subtotal=line_total,
+                order_id=order.id,
+            ))
+        db.session.flush()
 
-        # ========================================================
-        # N8N ORDER AUTOMATION
-        # ========================================================
+        inventory_result = reserve_inventory_for_order(order)
+        if not inventory_result.get("success"):
+            db.session.rollback()
+            return "Inventory could not be reserved for this order. Please review stock and try again.", 409
 
-        n8n_webhook_url = os.environ.get(
-            "N8N_WEBHOOK_URL"
-        )
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Manual dashboard order commit failed for business_id=%s", business.id)
+            return "The order could not be saved. Please try again.", 500
 
+        n8n_webhook_url = os.environ.get("N8N_WEBHOOK_URL")
         if n8n_webhook_url:
-
             try:
-
                 requests.post(
                     n8n_webhook_url,
                     json={
-                        "event": "order_created",
-                        "order_id": order.id,
-                        "business_id": business.id,
-                        "customer_name": order.customer_name,
+                        "event": "order_created", "order_id": order.id,
+                        "business_id": business.id, "customer_name": order.customer_name,
                         "customer_phone": order.customer_phone,
                         "delivery_address": order.delivery_address,
+                        "delivery_fee": order.delivery_fee,
                         "total_price": order.total_price,
-                        "status": order.status,
-                        "payment_status": order.payment_status,
+                        "status": order.status, "payment_status": order.payment_status,
                     },
-                    timeout=5
+                    timeout=5,
                 )
+            except Exception:
+                app.logger.warning("Optional n8n order-created webhook failed for order_id=%s", order.id)
 
-            except Exception as e:
+        flash(f"Order #{order.id} created with {len(final_items)} item(s).", "success")
+        return redirect(f"/business/{business.id}/orders")
 
-                print(
-                    f"[n8n] Order webhook failed: {e}"
-                )
-
-        db.session.commit()
-
-        return redirect(
-            f"/business/{business.id}/orders"
-        )
-
+    db.session.commit()
     return render_template(
-        "create_order.html",
-        business=business
+        "create_order.html", business=business, menu_items=menu_items,
+        settings=settings, currency=get_business_currency_symbol(business.id),
     )
 
 
@@ -3584,9 +4105,25 @@ def create_menu(
 
     if not business:
 
-        return "Business not found"
+        return "Business not found", 404
 
     if request.method == "POST":
+
+        from services.ai.menu_customizations import normalize_menu_modifiers_json
+        try:
+            modifiers_json = normalize_menu_modifiers_json(
+                request.form.get("modifiers_json")
+            )
+        except ValueError as exc:
+            return str(exc), 400
+
+        import math
+        try:
+            menu_price = float(request.form.get("price", ""))
+        except (TypeError, ValueError):
+            return "Enter a valid menu price.", 400
+        if not math.isfinite(menu_price) or menu_price < 0:
+            return "Menu price must be a finite, non-negative amount.", 400
 
         menu = Menu(
 
@@ -3598,17 +4135,15 @@ def create_menu(
                 "description"
             ),
 
-            price=float(
-                request.form.get(
-                    "price"
-                )
-            ),
+            price=menu_price,
 
             category=request.form.get(
                 "category"
             ),
 
             available=True,
+
+            modifiers_json=modifiers_json,
 
             business_id=business.id
         )
@@ -3647,9 +4182,7 @@ def edit_menu(
             "/login"
         )
 
-    menu = Menu.query.get_or_404(
-        menu_id
-    )
+    menu = Menu.query.filter_by(id=menu_id).first_or_404()
 
     business = Business.query.filter_by(
         id=menu.business_id,
@@ -3658,9 +4191,25 @@ def edit_menu(
 
     if not business:
 
-        return "Unauthorized"
+        return "Unauthorized", 403
 
     if request.method == "POST":
+
+        from services.ai.menu_customizations import normalize_menu_modifiers_json
+        try:
+            menu.modifiers_json = normalize_menu_modifiers_json(
+                request.form.get("modifiers_json")
+            )
+        except ValueError as exc:
+            return str(exc), 400
+
+        import math
+        try:
+            menu_price = float(request.form.get("price", ""))
+        except (TypeError, ValueError):
+            return "Enter a valid menu price.", 400
+        if not math.isfinite(menu_price) or menu_price < 0:
+            return "Menu price must be a finite, non-negative amount.", 400
 
         menu.name = request.form.get(
             "name"
@@ -3670,11 +4219,7 @@ def edit_menu(
             "description"
         )
 
-        menu.price = float(
-            request.form.get(
-                "price"
-            )
-        )
+        menu.price = menu_price
 
         menu.category = request.form.get(
             "category"
@@ -3697,7 +4242,8 @@ def edit_menu(
 # ============================================================
 
 @app.route(
-    "/menu/<int:menu_id>/delete"
+    "/menu/<int:menu_id>/delete",
+    methods=["POST"],
 )
 def delete_menu(
     menu_id
@@ -3709,9 +4255,7 @@ def delete_menu(
             "/login"
         )
 
-    menu = Menu.query.get_or_404(
-        menu_id
-    )
+    menu = Menu.query.filter_by(id=menu_id).first_or_404()
 
     business = Business.query.filter_by(
         id=menu.business_id,
@@ -3720,7 +4264,7 @@ def delete_menu(
 
     if not business:
 
-        return "Unauthorized"
+        return "Unauthorized", 403
 
     db.session.delete(
         menu
@@ -3784,38 +4328,19 @@ def customers(
                 400
             )
 
-        existing_customer = (
-            Customer.query
-            .filter_by(
-                phone=phone,
-                business_id=business.id
-            )
-            .first()
-        )
-
-        if existing_customer:
-
-            return redirect(
-                f"/business/{business.id}/customer/"
-                f"{existing_customer.id}"
-            )
-
-        customer = Customer(
-
-            name=name or None,
-
+        customer, created = get_or_create_customer(
+            business_id=business.id,
             phone=phone,
-
+            name=name or None,
             language=language,
-
-            business_id=business.id
-        )
-
-        db.session.add(
-            customer
         )
 
         db.session.commit()
+
+        if not created:
+            return redirect(
+                f"/business/{business.id}/customer/{customer.id}"
+            )
 
         return redirect(
             f"/business/{business.id}/customers"
@@ -3969,12 +4494,8 @@ def customers(
 def business_settings(
     business_id
 ):
-
     if "user_id" not in session:
-
-        return redirect(
-            "/login"
-        )
+        return redirect("/login")
 
     business = Business.query.filter_by(
         id=business_id,
@@ -3982,84 +4503,162 @@ def business_settings(
     ).first()
 
     if not business:
-
         return "Business not found", 404
 
+    settings = ensure_business_settings(business.id)
+
     if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        business_type = request.form.get("business_type", "").strip()
 
-        name = request.form.get(
-            "name",
-            ""
+        address = request.form.get("address", "").strip()
+        phone = request.form.get("phone", "").strip()
+        opening_hours = request.form.get("opening_hours", "").strip()
+        delivery_policy = request.form.get("delivery_policy", "").strip()
+
+        currency_code = request.form.get(
+            "currency_code", settings.currency_code
+        ).strip().upper()
+
+        currency_symbol = request.form.get(
+            "currency_symbol", settings.currency_symbol
         ).strip()
 
-        business_type = request.form.get(
-            "business_type",
-            ""
+        locale = request.form.get(
+            "locale", settings.locale
+        ).strip().lower()
+
+        tax_rate_raw = request.form.get(
+            "tax_rate", str(settings.tax_rate)
         ).strip()
 
-        address = request.form.get(
-            "address",
-            ""
+        brand_primary_color = request.form.get(
+            "brand_primary_color", settings.brand_primary_color
         ).strip()
 
-        phone = request.form.get(
-            "phone",
-            ""
-        ).strip()
+        delivery_enabled = request.form.get("delivery_enabled") == "on"
+        pickup_enabled = request.form.get("pickup_enabled") == "on"
+        minimum_order_raw = request.form.get("minimum_order_amount", "0").strip()
+        base_delivery_fee_raw = request.form.get("base_delivery_fee", "0").strip()
+        delivery_fee_taxable = request.form.get("delivery_fee_taxable") == "on"
+        delivery_zones_text = request.form.get("delivery_zones_text", "").strip()
+        prep_time_raw = request.form.get("estimated_prep_time_minutes", "30").strip()
+        accepting_orders = request.form.get("accepting_orders") == "on"
+        enforce_business_hours = request.form.get("enforce_business_hours") == "on"
+        opening_schedule_text = request.form.get("opening_schedule_text", "").strip()
+        timezone_name = request.form.get("timezone", settings.timezone or "Africa/Porto-Novo").strip()
 
-        opening_hours = request.form.get(
-            "opening_hours",
-            ""
-        ).strip()
+        try:
+            tax_rate = float(tax_rate_raw or 0)
+        except (TypeError, ValueError):
+            db.session.rollback()
+            return "Tax rate must be a valid number.", 400
 
-        delivery_policy = request.form.get(
-            "delivery_policy",
-            ""
-        ).strip()
+        if not name or not business_type:
+            db.session.rollback()
+            return "Business name and type are required.", 400
 
-        if not name:
+        if len(currency_code) != 3 or not currency_code.isalpha():
+            db.session.rollback()
+            return "Currency code must contain three letters.", 400
 
-            return (
-                "Business name is required.",
-                400
-            )
+        from services.business_config import can_change_business_currency
+        currency_change_allowed, currency_change_error = can_change_business_currency(
+            business.id,
+            currency_code,
+        )
+        if not currency_change_allowed:
+            db.session.rollback()
+            return currency_change_error, 409
 
-        if not business_type:
+        if not currency_symbol or len(currency_symbol) > 10:
+            db.session.rollback()
+            return "Currency symbol is invalid.", 400
 
-            return (
-                "Business type is required.",
-                400
-            )
+        if locale not in {"en", "fr"}:
+            db.session.rollback()
+            return "Supported locales are English and French.", 400
+
+        if not 0 <= tax_rate <= 100:
+            db.session.rollback()
+            return "Tax rate must be between 0 and 100.", 400
+
+        from decimal import Decimal, InvalidOperation
+        from services.fulfillment_config import parse_delivery_zones
+        try:
+            minimum_order_amount = Decimal(minimum_order_raw or "0")
+            base_delivery_fee = Decimal(base_delivery_fee_raw or "0")
+            estimated_prep_time_minutes = int(prep_time_raw or "30")
+            parse_delivery_zones(delivery_zones_text)
+            from services.fulfillment_config import parse_opening_schedule
+            parse_opening_schedule(opening_schedule_text, require_all_days=enforce_business_hours)
+            from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+            ZoneInfo(timezone_name)
+        except Exception as exc:
+            db.session.rollback()
+            return str(exc) or "Fulfilment settings are invalid.", 400
+
+        if (
+            not minimum_order_amount.is_finite()
+            or minimum_order_amount < 0
+            or not base_delivery_fee.is_finite()
+            or base_delivery_fee < 0
+        ):
+            db.session.rollback()
+            return "Minimum order and delivery fee must be finite non-negative amounts.", 400
+
+        zone_amounts = [zone["fee"] for zone in parse_delivery_zones(delivery_zones_text)]
+        fulfilment_amounts = [minimum_order_amount, base_delivery_fee, *zone_amounts]
+        if any(amount != amount.quantize(Decimal("0.01")) for amount in fulfilment_amounts):
+            db.session.rollback()
+            return f"{currency_code} fulfilment amounts support at most two decimal places.", 400
+        if currency_code in {"XOF", "XAF"} and any(
+            amount != amount.to_integral_value() for amount in fulfilment_amounts
+        ):
+            db.session.rollback()
+            return f"{currency_code} fulfilment amounts must be whole numbers.", 400
+
+        if not 1 <= estimated_prep_time_minutes <= 1440:
+            db.session.rollback()
+            return "Preparation time must be between 1 and 1440 minutes.", 400
+
+        if not delivery_enabled and not pickup_enabled:
+            db.session.rollback()
+            return "At least one fulfilment method must remain enabled.", 400
+
+        if not timezone_name or len(timezone_name) > 64:
+            db.session.rollback()
+            return "A valid IANA timezone is required.", 400
+
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", brand_primary_color):
+            db.session.rollback()
+            return "Brand color must be a valid six-digit hex color.", 400
 
         business.name = name
+        business.business_type = business_type
+        business.address = address or None
+        business.phone = phone or None
+        business.opening_hours = opening_hours or None
+        business.delivery_policy = delivery_policy or None
 
-        business.business_type = (
-            business_type
-        )
-
-        business.address = (
-            address or None
-        )
-
-        business.phone = (
-            phone or None
-        )
-
-        business.phone = (
-            phone or None
-        )
-
-        business.opening_hours = (
-            opening_hours or None
-        )
-
-        business.delivery_policy = (
-            delivery_policy or None
-        )
-
-        business.delivery_policy = (
-            delivery_policy or None
-        )
+        settings.currency_code = currency_code
+        settings.currency_symbol = currency_symbol
+        settings.locale = locale
+        settings.tax_enabled = request.form.get("tax_enabled") == "on"
+        settings.tax_rate = tax_rate
+        settings.tax_inclusive = request.form.get("tax_inclusive") == "on"
+        settings.brand_primary_color = brand_primary_color
+        settings.delivery_enabled = delivery_enabled
+        settings.pickup_enabled = pickup_enabled
+        settings.minimum_order_amount = minimum_order_amount
+        settings.base_delivery_fee = base_delivery_fee
+        settings.delivery_fee_taxable = delivery_fee_taxable
+        settings.delivery_zones_text = delivery_zones_text or None
+        settings.estimated_prep_time_minutes = estimated_prep_time_minutes
+        settings.accepting_orders = accepting_orders
+        settings.enforce_business_hours = enforce_business_hours
+        settings.opening_schedule_text = opening_schedule_text or None
+        settings.timezone = timezone_name
 
         db.session.commit()
 
@@ -4067,11 +4666,13 @@ def business_settings(
             f"/business/{business.id}/settings"
         )
 
+    # Persist defaults for businesses created before this feature.
+    db.session.commit()
+
     return render_template(
-
         "business_settings.html",
-
-        business=business
+        business=business,
+        settings=settings
     )
 
 
@@ -4233,17 +4834,11 @@ def customer_profile(
 
 @app.route(
     "/business/<int:business_id>/ai",
-    methods=["GET", "POST"]
+    methods=["GET"]
 )
-def ai_playground(
-    business_id
-):
-
+def ai_playground(business_id):
     if "user_id" not in session:
-
-        return redirect(
-            "/login"
-        )
+        return redirect("/login")
 
     business = Business.query.filter_by(
         id=business_id,
@@ -4251,240 +4846,39 @@ def ai_playground(
     ).first()
 
     if not business:
-
         return "Business not found", 404
 
-    response = None
+    # Use the same private test identity as the playground API.
+    customer_phone = (
+        f"BOTIFY-PLAYGROUND-{session['user_id']}-{business.id}"
+    )
 
-    customer = None
+    customer = Customer.query.filter_by(
+        phone=customer_phone,
+        business_id=business.id
+    ).first()
 
     conversations = []
 
-    customer_phone = ""
-
-    message = ""
-
-    frontend_action = None
-
-    if request.method == "POST":
-
-        message = request.form.get(
-            "message",
-            ""
-        ).strip()
-
-        customer_phone = request.form.get(
-            "phone",
-            ""
-        ).strip()
-
-        if not message or not customer_phone:
-
-            response = (
-                "Please enter a customer phone number "
-                "and message."
-            )
-
-        else:
-
-            customer = Customer.query.filter_by(
-
-                phone=customer_phone,
-
-                business_id=business.id
-
-            ).first()
-
-            if not customer:
-
-                customer = Customer(
-
-                    name="New Customer",
-
-                    phone=customer_phone,
-
-                    language="English",
-
-                    business_id=business.id
-                )
-
-                db.session.add(
-                    customer
-                )
-
-                db.session.commit()
-
-            previous_conversations = (
-
-                Conversation.query
-                .filter_by(
-                    customer_id=customer.id
-                )
-                .order_by(
-                    Conversation.id.desc()
-                )
-                .limit(12)
-                .all()
-            )
-
-            history = [
-
-                {
-                    "message":
-                        chat.message,
-
-                    "response":
-                        chat.response
-                }
-
-                for chat in reversed(
-                    previous_conversations
-                )
-            ]
-
-            try:
-
-                agent_result = run_agent(
-
-                    business.id,
-
-                    customer.phone,
-
-                    message,
-
-                    customer.language,
-
-                    history
-                )
-
-                if not isinstance(
-                    agent_result,
-                    dict
-                ):
-
-                    response = (
-                        "I received an invalid "
-                        "response from the AI agent."
-                    )
-
-                elif agent_result.get(
-                    "type"
-                ) == "frontend_action":
-
-                    frontend_action = (
-                        agent_result.get(
-                            "action"
-                        )
-                    )
-
-                    action_messages = {
-
-                        "open_dashboard":
-                            "Opening the business dashboard.",
-
-                        "open_orders":
-                            "Opening your orders.",
-
-                        "open_customers":
-                            "Opening your customers.",
-
-                        "open_menu":
-                            "Opening your menu.",
-
-                        "open_ai":
-                            "Opening the AI assistant.",
-
-                        "open_settings":
-                            "Opening restaurant settings."
-                    }
-
-                    response = action_messages.get(
-
-                        frontend_action,
-
-                        "Opening that section."
-                    )
-
-                else:
-
-                    response = (
-
-                        agent_result.get(
-                            "message"
-                        )
-
-                        or
-                        "I couldn't generate a response right now."
-                    )
-
-            except Exception:
-
-                db.session.rollback()
-
-                app.logger.exception(
-                    "AI playground agent error."
-                )
-
-                response = (
-                    "AI agent error. "
-                    "Please try again."
-                )
-
-            if response:
-
-                conversation = Conversation(
-
-                    customer_id=customer.id,
-
-                    message=message,
-
-                    response=response
-                )
-
-                db.session.add(
-                    conversation
-                )
-
-                try:
-
-                    db.session.commit()
-
-                except Exception:
-
-                    db.session.rollback()
-
     if customer:
-
-        conversations = (
-
+        latest_conversations = (
             Conversation.query
-            .filter_by(
-                customer_id=customer.id
-            )
-            .order_by(
-                Conversation.id.asc()
-            )
+            .filter_by(customer_id=customer.id)
+            .order_by(Conversation.id.desc())
+            .limit(12)
             .all()
         )
 
+        # Display oldest first so the conversation reads naturally.
+        conversations = list(reversed(latest_conversations))
+
     return render_template(
-
         "ai_playground.html",
-
         business=business,
-
-        response=response,
-
         customer=customer,
-
-        conversations=conversations,
-
-        customer_phone=customer_phone,
-
-        message=message,
-
-        frontend_action=frontend_action
+        conversations=conversations
     )
+
 
 
 # ============================================================
@@ -4512,7 +4906,7 @@ def ai_order(
 
     if not business:
 
-        return "Business not found."
+        return "Business not found.", 404
 
     result = None
 
@@ -4575,16 +4969,27 @@ def ai_order(
 
                     else:
 
+                        from services.order_pricing import (
+                            calculate_totals,
+                            get_pricing_snapshot,
+                        )
+                        pricing_snapshot = get_pricing_snapshot(business.id)
+                        preview_pricing = calculate_totals(
+                            extracted["total"],
+                            pricing_snapshot,
+                        )
+
                         result = {
-
-                            "order":
-                                extracted,
-
-                            "total":
-                                extracted["total"],
-
-                            "restaurant":
-                                business.name,
+                            "order": extracted,
+                            "total": preview_pricing["total_price"],
+                            "items_subtotal": preview_pricing["items_subtotal"],
+                            "tax_amount": preview_pricing["tax_amount"],
+                            "tax_rate": preview_pricing["tax_rate"],
+                            "tax_enabled": preview_pricing["tax_enabled"],
+                            "tax_inclusive": preview_pricing["tax_inclusive"],
+                            "currency": preview_pricing["currency_symbol"],
+                            "currency_code": preview_pricing["currency_code"],
+                            "restaurant": business.name,
 
                             "phone":
                                 phone,
@@ -4612,8 +5017,10 @@ def ai_order(
                             "items":
                                 extracted["items"],
 
-                            "total":
-                                extracted["total"]
+                            "total": preview_pricing["total_price"],
+                            "items_subtotal": preview_pricing["items_subtotal"],
+                            "pricing_snapshot": pricing_snapshot,
+                            "pricing": preview_pricing,
                         }
 
                         session.modified = True
@@ -4665,33 +5072,12 @@ def ai_order(
                         "phone"
                     ]
 
-                    customer = (
-                        Customer.query
-                        .filter_by(
-                            phone=phone,
-                            business_id=business.id
-                        )
-                        .first()
+                    customer, _customer_created = get_or_create_customer(
+                        business_id=business.id,
+                        phone=phone,
+                        name="New Customer",
+                        language="English",
                     )
-
-                    if not customer:
-
-                        customer = Customer(
-
-                            name="New Customer",
-
-                            phone=phone,
-
-                            language="English",
-
-                            business_id=business.id
-                        )
-
-                        db.session.add(
-                            customer
-                        )
-
-                        db.session.flush()
 
                     # ========================================
                     # RE-CALCULATE FROM REAL MENU
@@ -4726,30 +5112,29 @@ def ai_order(
                             item["quantity"]
                         )
 
-                        subtotal = (
-
-                            float(
-                                menu.price
-                            )
-                            *
-                            quantity
+                        from services.ai.menu_customizations import validate_requested_customizations
+                        customization = validate_requested_customizations(
+                            menu,
+                            requested_modifiers=item.get("modifiers"),
+                            special_instructions=item.get("special_instructions"),
                         )
+                        if customization["unmatched"]:
+                            raise ValueError(
+                                "One or more requested add-ons are no longer available: "
+                                + ", ".join(customization["unmatched"])
+                            )
+
+                        unit_price = float(customization["price"])
+                        subtotal = unit_price * quantity
 
                         final_items.append({
-
-                            "name":
-                                menu.name,
-
-                            "quantity":
-                                quantity,
-
-                            "price":
-                                float(
-                                    menu.price
-                                ),
-
-                            "subtotal":
-                                subtotal
+                            "name": menu.name,
+                            "quantity": quantity,
+                            "price": unit_price,
+                            "base_price": float(customization["base_price"]),
+                            "modifiers": customization["modifiers"],
+                            "special_instructions": customization["special_instructions"],
+                            "subtotal": subtotal,
                         })
 
                         final_total += subtotal
@@ -4772,19 +5157,19 @@ def ai_order(
                         # CREATE ORDER
                         # ====================================
 
+                        from services.order_pricing import (
+                            apply_pricing_snapshot,
+                            calculate_totals,
+                            get_pricing_snapshot,
+                        )
+                        pricing_snapshot = pending.get("pricing_snapshot") or get_pricing_snapshot(business.id)
+                        pricing = calculate_totals(final_total, pricing_snapshot)
+
                         order = Order(
-
-                            customer_name=
-                                customer.name,
-
-                            customer_phone=
-                                customer.phone,
-
-                            delivery_address=
-                                "Unknown",
-
-                            total_price=
-                                final_total,
+                            customer_name=customer.name,
+                            customer_phone=customer.phone,
+                            delivery_address="Unknown",
+                            total_price=pricing["total_price"],
 
                             status=
                                 "Pending",
@@ -4807,8 +5192,12 @@ def ai_order(
                             business_id=
                                 business.id,
 
-                            customer_id=
-                                customer.id
+                            customer_id=customer.id
+                        )
+                        apply_pricing_snapshot(
+                            order,
+                            final_total,
+                            snapshot=pricing_snapshot,
                         )
 
                         db.session.add(
@@ -4824,21 +5213,17 @@ def ai_order(
                         for item in final_items:
 
                             order_item = OrderItem(
-
-                                name=
-                                    item["name"],
-
-                                quantity=
-                                    item["quantity"],
-
-                                price=
-                                    item["price"],
-
-                                subtotal=
-                                    item["subtotal"],
-
-                                order_id=
-                                    order.id
+                                name=item["name"],
+                                quantity=item["quantity"],
+                                price=item["price"],
+                                subtotal=item["subtotal"],
+                                base_price=item.get("base_price", item["price"]),
+                                modifiers_json=json.dumps(
+                                    item.get("modifiers") or [],
+                                    ensure_ascii=False,
+                                ),
+                                special_instructions=item.get("special_instructions") or None,
+                                order_id=order.id,
                             )
 
                             db.session.add(
@@ -4891,8 +5276,13 @@ def ai_order(
                                 "items":
                                     final_items,
 
-                                "total":
-                                    final_total,
+                                "total": pricing["total_price"],
+                                "items_subtotal": pricing["items_subtotal"],
+                                "tax_amount": pricing["tax_amount"],
+                                "tax_rate": pricing["tax_rate"],
+                                "tax_inclusive": pricing["tax_inclusive"],
+                                "currency": pricing["currency_symbol"],
+                                "currency_code": pricing["currency_code"],
 
                                 "payment_status":
                                     PAYMENT_UNPAID
@@ -4928,8 +5318,14 @@ def ai_order(
                     pending["total"]
             },
 
-            "total":
-                pending["total"],
+            "total": pending["total"],
+            "items_subtotal": pending.get("items_subtotal", pending["total"]),
+            "tax_amount": (pending.get("pricing") or {}).get("tax_amount", 0),
+            "tax_rate": (pending.get("pricing") or {}).get("tax_rate", 0),
+            "tax_enabled": (pending.get("pricing") or {}).get("tax_enabled", False),
+            "tax_inclusive": (pending.get("pricing") or {}).get("tax_inclusive", False),
+            "currency": (pending.get("pricing") or {}).get("currency_symbol", get_business_currency_symbol(business.id)),
+            "currency_code": (pending.get("pricing") or {}).get("currency_code"),
 
             "restaurant":
                 business.name,
@@ -5271,31 +5667,14 @@ def agent_chat():
 
         }, 404
 
-    customer = Customer.query.filter_by(
-
+    customer, created = get_or_create_customer(
         business_id=business.id,
+        phone=phone,
+        name="New Customer",
+        language="English",
+    )
 
-        phone=phone
-
-    ).first()
-
-    if not customer:
-
-        customer = Customer(
-
-            name="New Customer",
-
-            phone=phone,
-
-            language="English",
-
-            business_id=business.id
-        )
-
-        db.session.add(
-            customer
-        )
-
+    if created:
         db.session.commit()
 
     # ========================================================
@@ -5431,6 +5810,242 @@ def agent_chat():
             }
         }
 
+
+
+# ============================================================
+# DEVELOPER AI PLAYGROUND API
+# ============================================================
+
+@app.route(
+    "/api/agent/playground",
+    methods=["POST"]
+)
+def agent_playground_chat():
+
+    if "user_id" not in session:
+        return {
+            "success": False,
+            "error": "Unauthorized",
+        }, 401
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return {
+            "success": False,
+            "error": "Invalid JSON request.",
+        }, 400
+
+    try:
+        business_id = int(data.get("business_id"))
+    except (TypeError, ValueError):
+        return {
+            "success": False,
+            "error": "Invalid business_id.",
+        }, 400
+
+    message = str(data.get("message") or "").strip()
+
+    if not message:
+        return {
+            "success": False,
+            "error": "Message is required.",
+        }, 400
+
+    if len(message) > 2000:
+        return {
+            "success": False,
+            "error": "Message is too long. Maximum: 2000 characters.",
+        }, 400
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=session["user_id"],
+    ).first()
+
+    if not business:
+        return {
+            "success": False,
+            "error": "Business not found.",
+        }, 404
+
+    # A stable, internal-only identity for this owner's playground.
+    # It is deliberately not a real WhatsApp phone number.
+    playground_phone = (
+        f"BOTIFY-PLAYGROUND-{session['user_id']}-{business.id}"
+    )
+
+    try:
+        customer, _customer_created = get_or_create_customer(
+            business_id=business.id,
+            phone=playground_phone,
+            name="Botify Playground Test Customer",
+            language="English",
+        )
+
+        language = detect_customer_language(
+            message,
+            fallback=customer.language or "English",
+        )
+
+        customer.language = language
+
+        previous_conversations = (
+            Conversation.query
+            .filter_by(customer_id=customer.id)
+            .order_by(Conversation.id.desc())
+            .limit(12)
+            .all()
+        )
+
+        history = [
+            {
+                "message": chat.message,
+                "response": chat.response,
+            }
+            for chat in reversed(previous_conversations)
+        ]
+
+        # Disable every guarded order mutation only for this
+        # synchronous playground request. Always restore the
+        # previous context, including when the agent raises.
+        permission_token = ORDER_MUTATIONS_ALLOWED.set(False)
+
+        try:
+            result = run_agent(
+                business.id,
+                customer.phone,
+                message,
+                language,
+                history,
+                customer=customer,
+            )
+        finally:
+            ORDER_MUTATIONS_ALLOWED.reset(permission_token)
+
+        if not isinstance(result, dict):
+            db.session.rollback()
+            return {
+                "success": False,
+                "error": "Invalid agent response.",
+            }, 500
+
+        response_message = (
+            result.get("message")
+            or result.get("response")
+        )
+
+        if not response_message:
+            if result.get("type") == "frontend_action":
+                response_message = "The assistant requested a navigation action."
+            else:
+                response_message = (
+                    "The agent completed the request without a text response."
+                )
+
+        conversation = Conversation(
+            customer_id=customer.id,
+            message=message,
+            response=response_message,
+        )
+
+        db.session.add(conversation)
+        db.session.commit()
+
+        return {
+            "success": True,
+            "mode": "playground",
+            "type": result.get("type", "response"),
+            "message": response_message,
+            "action": result.get("action"),
+            "order_actions_enabled": False,
+            "customer": {
+                "name": "Botify Playground Test Customer",
+                "language": customer.language,
+                "is_test": True,
+            },
+        }
+
+    except Exception:
+        db.session.rollback()
+
+        app.logger.exception(
+            "Developer AI playground request failed."
+        )
+
+        return {
+            "success": False,
+            "error": "The AI playground could not process this request.",
+        }, 500
+
+
+WHATSAPP_HUMAN_PENDING = object()
+
+
+def customer_has_human_takeover(business_id, phone):
+    """Return whether this exact tenant/customer pair is in staff mode."""
+    customer = Customer.query.filter_by(
+        business_id=business_id,
+        phone=str(phone or "").strip(),
+    ).first()
+    return bool(customer and customer.human_takeover)
+
+
+def queue_whatsapp_message_for_human(
+    business_id,
+    from_phone,
+    message_text,
+    contact_name,
+    message_id,
+):
+    """Persist an inbound message for staff without invoking the AI agent."""
+    customer, _created = get_or_create_customer(
+        business_id=business_id,
+        phone=from_phone,
+        name=contact_name or "New Customer",
+        language="English",
+    )
+    record = (
+        WhatsAppMessage.query
+        .filter_by(message_id=str(message_id), business_id=business_id)
+        .with_for_update()
+        .first()
+    )
+    if record is None:
+        raise RuntimeError("WhatsApp message claim is missing for human handoff.")
+
+    existing = Conversation.query.filter_by(
+        whatsapp_message_id=str(message_id),
+        customer_id=customer.id,
+    ).first()
+    if existing is None:
+        db.session.add(Conversation(
+            customer_id=customer.id,
+            message=(message_text or "[Message received]").strip(),
+            response="",
+            response_source="human_pending",
+            whatsapp_message_id=str(message_id),
+        ))
+
+    from services.whatsapp_lease import current_owner_token
+    owner_token = current_owner_token()
+    if owner_token and record.owner_token != owner_token:
+        raise RuntimeError("WhatsApp message lease was lost before human handoff.")
+    record.status = "human_pending"
+    record.response_text = None
+    record.last_error = None
+    record.owner_token = None
+    record.lease_expires_at = None
+    record.updated_at = datetime.now(timezone.utc)
+    db.session.commit()
+    app.logger.info(
+        "WhatsApp message queued for human supervision (business_id=%s message_id=%s).",
+        business_id,
+        message_id,
+    )
+    return WHATSAPP_HUMAN_PENDING
+
+
 def process_whatsapp_image_async(
     business_id,
     from_phone,
@@ -5447,10 +6062,17 @@ def process_whatsapp_image_async(
     with app.app_context():
 
         try:
+            if customer_has_human_takeover(business_id, from_phone):
+                human_message = "[Photo received]"
+                if caption and caption.strip():
+                    human_message += " " + caption.strip()
+                return queue_whatsapp_message_for_human(
+                    business_id, from_phone, human_message, contact_name, message_id
+                )
 
-            app.logger.warning(
-                "[ASYNC IMAGE] Starting image processing for %s",
-                from_phone
+            app.logger.info(
+                "[ASYNC IMAGE] Starting image processing (message_id=%s).",
+                message_id,
             )
 
             image_bytes, mime_type = (
@@ -5492,7 +6114,8 @@ Do NOT:
 Return only concise visual context.
 """
 
-            provider = OpenAIProvider()
+            from services.ai.provider import get_provider
+            provider = get_provider()
 
             image_context = provider.analyze_image(
                 image_data_url,
@@ -5507,16 +6130,6 @@ Return only concise visual context.
                 else "Customer sent a photo."
             )
 
-            app.logger.warning(
-                "[ASYNC IMAGE] Caption: %s",
-                customer_message
-            )
-
-            app.logger.warning(
-                "[ASYNC IMAGE] Vision context: %s",
-                image_context
-            )
-
             process_whatsapp_message_async(
                 business_id,
                 from_phone,
@@ -5527,28 +6140,12 @@ Return only concise visual context.
             )
 
         except Exception:
-
             db.session.rollback()
-
             app.logger.exception(
-                "[ASYNC IMAGE] Failed to process image "
-                "from %s",
-                from_phone
+                "[ASYNC IMAGE] Processing failed (message_id=%s).",
+                message_id,
             )
-
-            send_whatsapp_message(
-                from_phone,
-                "Sorry, I couldn't process that image right now. "
-                "Please try again."
-            )
-
-        finally:
-
-            with WHATSAPP_IN_FLIGHT_LOCK:
-
-                WHATSAPP_IN_FLIGHT.discard(
-                    message_id
-                )
+            raise
 
 
 def process_whatsapp_audio_async(
@@ -5562,10 +6159,14 @@ def process_whatsapp_audio_async(
     with app.app_context():
 
         try:
+            if customer_has_human_takeover(business_id, from_phone):
+                return queue_whatsapp_message_for_human(
+                    business_id, from_phone, "[Voice note received]", contact_name, message_id
+                )
 
-            app.logger.warning(
-                "[ASYNC AUDIO] Starting transcription for %s",
-                from_phone
+            app.logger.info(
+                "[ASYNC AUDIO] Starting transcription (message_id=%s).",
+                message_id,
             )
 
             text_body = process_whatsapp_audio(
@@ -5578,11 +6179,6 @@ def process_whatsapp_audio_async(
                     "WhatsApp audio transcription returned empty text."
                 )
 
-            app.logger.warning(
-                "[ASYNC AUDIO] Transcript: %s",
-                text_body
-            )
-
             process_whatsapp_message_async(
                 business_id,
                 from_phone,
@@ -5592,28 +6188,12 @@ def process_whatsapp_audio_async(
             )
 
         except Exception:
-
             db.session.rollback()
-
             app.logger.exception(
-                "[ASYNC AUDIO] Failed to process voice message "
-                "from %s",
-                from_phone
+                "[ASYNC AUDIO] Processing failed (message_id=%s).",
+                message_id,
             )
-
-            send_whatsapp_message(
-                from_phone,
-                "Sorry, I couldn't understand that voice message. "
-                "Please try again."
-            )
-
-        finally:
-
-            with WHATSAPP_IN_FLIGHT_LOCK:
-
-                WHATSAPP_IN_FLIGHT.discard(
-                    message_id
-                )
+            raise
 
 # ============================================================
 # FAST WHATSAPP RESPONSE PATH
@@ -5789,40 +6369,21 @@ def save_fast_whatsapp_conversation(
     message,
     response_message,
     customer_name=None,
+    message_id=None,
 ):
     """
-    Persist a fast-path WhatsApp conversation after the response
-    has already been sent to the customer.
+    Persist the fast-path conversation before attempting delivery.
+    The durable WhatsApp message record stores the exact reply separately.
     """
 
     try:
 
-        customer = Customer.query.filter_by(
-            phone=phone,
+        customer, _customer_created = get_or_create_customer(
             business_id=business_id,
-        ).first()
-
-        if not customer:
-
-            customer = Customer(
-                name=customer_name or "New Customer",
-                phone=phone,
-                language="English",
-                business_id=business_id,
-            )
-
-            db.session.add(customer)
-            db.session.flush()
-
-        elif (
-            customer_name
-            and (
-                not customer.name
-                or customer.name == "New Customer"
-            )
-        ):
-
-            customer.name = customer_name
+            phone=phone,
+            name=customer_name or "New Customer",
+            language="English",
+        )
 
         conversation = Conversation(
             customer_id=customer.id,
@@ -5830,7 +6391,11 @@ def save_fast_whatsapp_conversation(
             response=response_message,
         )
 
-        db.session.add(conversation)
+        from services.turn_idempotency import add_conversation_once
+        from services.whatsapp_lease import current_whatsapp_message_id
+        add_conversation_once(
+            conversation, message_id or current_whatsapp_message_id()
+        )
         db.session.commit()
 
     except Exception:
@@ -5840,6 +6405,215 @@ def save_fast_whatsapp_conversation(
         app.logger.exception(
             "[FAST] Conversation persistence failed."
         )
+        raise
+
+
+# ============================================================
+# WHATSAPP MESSAGE RESPONSE OUTBOX
+# ============================================================
+
+class WhatsAppDeliveryError(RuntimeError):
+    """Raised when a persisted WhatsApp reply cannot be delivered."""
+
+
+def store_whatsapp_response(message_id, response_text):
+    """Persist a customer-facing reply before making the external API call."""
+    response_text = (response_text or "").strip()
+    if not response_text:
+        raise ValueError("WhatsApp response is empty.")
+
+    record = (
+        WhatsAppMessage.query
+        .filter_by(message_id=str(message_id))
+        .with_for_update()
+        .first()
+    )
+    if record is None:
+        raise RuntimeError("WhatsApp message claim is missing.")
+
+    if record.status == "completed":
+        return record
+
+    from services.whatsapp_lease import current_owner_token
+    owner_token = current_owner_token()
+    if record.owner_token or owner_token:
+        if not owner_token or record.owner_token != owner_token:
+            raise RuntimeError("WhatsApp message lease was lost before response persistence.")
+
+    record.response_text = response_text
+    record.status = "delivery_pending"
+    record.updated_at = datetime.now(timezone.utc)
+    record.last_error = None
+    db.session.commit()
+    return record
+
+
+def deliver_whatsapp_response(message_id, max_attempts=3):
+    """
+    Deliver the previously persisted reply.
+
+    This function never runs the AI agent. It is safe to call again after
+    a timeout or a provider webhook retry because the response is durable.
+    """
+    with app.app_context():
+        record = (
+            WhatsAppMessage.query
+            .filter_by(message_id=str(message_id))
+            .with_for_update()
+            .first()
+        )
+        if record is None or not record.response_text:
+            raise RuntimeError("No persisted WhatsApp response is available.")
+
+        if record.status == "completed":
+            return True
+
+        from services.whatsapp_lease import current_owner_token
+        owner_token = current_owner_token()
+        if record.owner_token or owner_token:
+            if not owner_token or record.owner_token != owner_token:
+                raise RuntimeError("WhatsApp message lease was lost before delivery.")
+
+        if not record.from_phone or not record.business_id:
+            raise RuntimeError("WhatsApp delivery destination is incomplete.")
+
+        # A short database-backed lease prevents two app instances from
+        # sending the same pending reply concurrently.
+        record.status = "delivering"
+        record.updated_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+        for attempt in range(max(1, int(max_attempts))):
+            record.delivery_attempts = int(record.delivery_attempts or 0) + 1
+            record.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+
+            send_result = send_whatsapp_message(
+                record.business_id,
+                record.from_phone,
+                record.response_text,
+                str(message_id),
+            )
+            if send_result:
+                from services.whatsapp_lease import current_owner_token
+                owner_token = current_owner_token()
+                if record.owner_token or owner_token:
+                    if not owner_token or record.owner_token != owner_token:
+                        raise RuntimeError("WhatsApp message lease was lost before delivery finalization.")
+                provider_message_id = (
+                    send_result.get("provider_message_id")
+                    if isinstance(send_result, dict)
+                    else None
+                )
+                if provider_message_id:
+                    if (
+                        record.provider_message_id
+                        and record.provider_message_id != str(provider_message_id)
+                    ):
+                        raise RuntimeError(
+                            "WhatsApp provider message ID conflicts with its delivery callback."
+                        )
+                    record.provider_message_id = str(provider_message_id)
+                if not record.delivery_status:
+                    record.delivery_status = "sent"
+                    record.delivery_status_at = datetime.now(timezone.utc)
+                record.status = "completed"
+                record.completed_at = datetime.now(timezone.utc)
+                record.updated_at = record.completed_at
+                record.last_error = None
+                record.owner_token = None
+                record.lease_expires_at = None
+                Conversation.query.filter_by(
+                    whatsapp_message_id=str(message_id),
+                    response_source="human_delivery_pending",
+                ).update(
+                    {"response_source": "human"},
+                    synchronize_session=False,
+                )
+                db.session.commit()
+                return True
+
+            record.status = "delivery_pending"
+            record.last_error = "Meta WhatsApp delivery attempt failed."
+            record.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+
+            if attempt + 1 < max_attempts:
+                time.sleep(min(2 ** attempt, 4))
+
+        raise WhatsAppDeliveryError(
+            f"WhatsApp delivery remains pending for message {message_id}."
+        )
+
+
+def retry_pending_whatsapp_deliveries(limit=25):
+    """
+    Retry persisted replies without invoking the AI agent.
+
+    Safe to call from a scheduled worker. The database-backed delivery
+    lease prevents multiple app instances from retrying the same row.
+    """
+    limit = max(1, min(int(limit), 200))
+    with app.app_context():
+        stale_cutoff = datetime.now(timezone.utc) - timedelta(
+            seconds=WHATSAPP_MESSAGE_STALE_SECONDS
+        )
+        candidates = (
+            WhatsAppMessage.query
+            .filter(
+                WhatsAppMessage.response_text.isnot(None),
+                or_(
+                    WhatsAppMessage.status == "delivery_pending",
+                    and_(
+                        WhatsAppMessage.status == "delivering",
+                        WhatsAppMessage.updated_at <= stale_cutoff,
+                    ),
+                ),
+            )
+            .order_by(WhatsAppMessage.updated_at.asc())
+            .limit(limit)
+            .all()
+        )
+        message_rows = [
+            (row.message_id, row.business_id, row.from_phone)
+            for row in candidates
+        ]
+
+        delivered = 0
+        skipped = 0
+        failed = 0
+
+        for message_id, business_id, from_phone in message_rows:
+            if claim_whatsapp_message(
+                message_id,
+                business_id,
+                from_phone,
+            ) is not True:
+                skipped += 1
+                continue
+
+            try:
+                result = run_whatsapp_idempotent_worker(
+                    lambda: True,
+                    message_id,
+                )
+                if result is not None:
+                    delivered += 1
+                else:
+                    failed += 1
+            except Exception:
+                failed += 1
+                app.logger.exception(
+                    "Scheduled WhatsApp delivery retry failed (message_id=%s).",
+                    message_id,
+                )
+
+        return {
+            "checked": len(message_rows),
+            "delivered": delivered,
+            "skipped": skipped,
+            "failed": failed,
+        }
 
 
 # ============================================================
@@ -5854,145 +6628,190 @@ def process_whatsapp_message_async(
     message_id,
     image_context=None,
 ):
-
     with app.app_context():
-
-        app.logger.warning(
-            "[ASYNC] Worker started for %s: %s",
-            from_phone,
-            text_body,
-        )
-
         try:
+            existing = (
+                WhatsAppMessage.query
+                .filter_by(message_id=str(message_id))
+                .first()
+            )
+            if existing and existing.response_text:
+                return deliver_whatsapp_response(message_id)
 
-            # The webhook already resolved the business before
-            # submitting this worker. Avoid another PostgreSQL query
-            # on the critical WhatsApp response path.
+            from services.ai.human_escalation import detect_human_escalation
+
+            escalation_reason = detect_human_escalation(text_body)
+            if escalation_reason:
+                escalation_customer, _created = get_or_create_customer(
+                    business_id=business_id,
+                    phone=from_phone,
+                    name=contact_name or "New Customer",
+                    language="English",
+                )
+                escalation_customer.human_takeover = True
+                escalation_customer.human_takeover_updated_at = datetime.now(timezone.utc)
+                escalation_customer.human_takeover_updated_by = None
+                db.session.commit()
+                app.logger.warning(
+                    "WhatsApp message automatically escalated to staff (business_id=%s reason=%s).",
+                    business_id,
+                    escalation_reason,
+                )
+                return queue_whatsapp_message_for_human(
+                    business_id,
+                    from_phone,
+                    text_body,
+                    contact_name,
+                    message_id,
+                )
+
+            if customer_has_human_takeover(business_id, from_phone):
+                return queue_whatsapp_message_for_human(
+                    business_id,
+                    from_phone,
+                    text_body,
+                    contact_name,
+                    message_id,
+                )
+
             business = type(
                 "WhatsAppBusinessRef",
                 (),
                 {"id": business_id},
             )()
 
-            # ====================================================
-            # FAST DETERMINISTIC WHATSAPP PATH
-            # ====================================================
-
             fast_start = time.perf_counter()
-
             fast_result = fast_whatsapp_response(
                 business_id,
                 from_phone,
                 text_body,
             )
-
             fast_elapsed = time.perf_counter() - fast_start
 
             if fast_result is not None:
-
                 reply_text = (
                     fast_result.get("message")
                     or fast_result.get("response")
                     or ""
                 )
+                if not reply_text:
+                    raise RuntimeError("Fast WhatsApp handler returned no response.")
 
-                app.logger.warning(
-                    "[PERF FAST] handler: %.3fs",
-                    fast_elapsed,
-                )
-
-                send_start = time.perf_counter()
-
-                send_whatsapp_message(
-                    from_phone,
-                    reply_text,
-                )
-
-                app.logger.warning(
-                    "[PERF FAST] WhatsApp send: %.3fs",
-                    time.perf_counter() - send_start,
-                )
-
-                # Persist after the customer has already received
-                # the response, so database writes are not on the
-                # critical response path.
                 save_start = time.perf_counter()
-
                 save_fast_whatsapp_conversation(
                     business_id=business_id,
                     phone=from_phone,
                     message=text_body,
                     response_message=reply_text,
                     customer_name=contact_name,
+                    message_id=message_id,
                 )
-
-                app.logger.warning(
-                    "[PERF FAST] conversation save: %.3fs",
+                app.logger.info(
+                    "[PERF FAST] handler=%.3fs conversation_save=%.3fs",
+                    fast_elapsed,
                     time.perf_counter() - save_start,
                 )
-
-                return
-
-            # ====================================================
-            # FULL AI PATH
-            # ====================================================
-
-            app.logger.warning(
-                "[ASYNC] Starting run_customer_agent"
-            )
+                store_whatsapp_response(message_id, reply_text)
+                return deliver_whatsapp_response(message_id)
 
             ai_start = time.perf_counter()
-
-            (
-                agent_result,
-                reply_text,
-                customer
-            ) = run_customer_agent(
+            _agent_result, reply_text, _customer = run_customer_agent(
                 business,
                 from_phone,
                 text_body,
                 contact_name,
                 image_context=image_context,
             )
-
             app.logger.info(
                 "[PERF] AI processing: %.2fs",
-                time.perf_counter() - ai_start
+                time.perf_counter() - ai_start,
             )
 
-            send_start = time.perf_counter()
-
-            send_whatsapp_message(
-                from_phone,
-                reply_text
-            )
-
-            app.logger.info(
-                "[PERF] WhatsApp send: %.2fs",
-                time.perf_counter() - send_start
-            )
+            store_whatsapp_response(message_id, reply_text)
+            return deliver_whatsapp_response(message_id)
 
         except Exception:
-
             db.session.rollback()
-
             app.logger.exception(
-                "Async WhatsApp processing failed for %s",
-                from_phone
+                "WhatsApp message processing failed (message_id=%s).",
+                message_id,
             )
+            raise
 
-        finally:
 
-            with WHATSAPP_IN_FLIGHT_LOCK:
+def apply_whatsapp_delivery_status(status_event, business_id):
+    """Persist Meta sent/delivered/read/failed receipts for one outbound reply."""
+    if not isinstance(status_event, dict):
+        return False
+    provider_id = str(status_event.get("id") or "").strip()
+    status = str(status_event.get("status") or "").strip().lower()
+    if not provider_id or status not in {"sent", "delivered", "read", "failed"}:
+        return False
 
-                WHATSAPP_IN_FLIGHT.discard(
-                    message_id
-                )
-                
+    inbound_id = str(status_event.get("biz_opaque_callback_data") or "").strip()
+    query = WhatsAppMessage.query.filter_by(business_id=business_id)
+    record = None
+    if inbound_id:
+        record = query.filter_by(message_id=inbound_id).with_for_update().first()
+    if record is None:
+        record = query.filter_by(provider_message_id=provider_id).with_for_update().first()
+    if record is None:
+        app.logger.info(
+            "WhatsApp delivery receipt has no matching outbox row (provider_message_id=%s).",
+            provider_id,
+        )
+        return False
+
+    if record.provider_message_id and record.provider_message_id != provider_id:
+        app.logger.warning(
+            "WhatsApp delivery receipt ID mismatch (inbound_message_id=%s).",
+            record.message_id,
+        )
+        return False
+
+    raw_timestamp = status_event.get("timestamp")
+    try:
+        event_at = datetime.fromtimestamp(float(raw_timestamp), tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        event_at = datetime.now(timezone.utc)
+
+    current = str(record.delivery_status or "").lower()
+    ranks = {"sent": 1, "delivered": 2, "read": 3}
+    if current == "failed" and status != "failed":
+        return False
+    if status == "failed" and current in {"delivered", "read"}:
+        return False
+    if status != "failed" and current in ranks and ranks[status] < ranks[current]:
+        return False
+
+    existing_at = record.delivery_status_at
+    if existing_at is not None and existing_at.tzinfo is None:
+        existing_at = existing_at.replace(tzinfo=timezone.utc)
+    if existing_at is not None and event_at < existing_at:
+        return False
+
+    record.provider_message_id = provider_id
+    record.delivery_status = status
+    record.delivery_status_at = event_at
+    errors = status_event.get("errors") or []
+    error = errors[0] if status == "failed" and isinstance(errors, list) and errors else {}
+    if isinstance(error, dict):
+        code = error.get("code")
+        record.delivery_error_code = str(code)[:32] if code is not None else None
+        record.delivery_error_title = str(
+            error.get("title") or error.get("message") or ""
+        )[:255] or None
+    else:
+        record.delivery_error_code = None
+        record.delivery_error_title = None
+    db.session.commit()
+    return True
+
 @app.route(
     "/webhook/whatsapp",
     methods=["GET", "POST"]
 )
+@csrf.exempt
 def whatsapp_webhook():
 
     import time
@@ -6000,38 +6819,48 @@ def whatsapp_webhook():
 
     if request.method == "GET":
 
-        mode = request.args.get(
-            "hub.mode"
-        )
+        mode = request.args.get("hub.mode")
+        token = request.args.get("hub.verify_token")
+        challenge = request.args.get("hub.challenge")
 
-        token = request.args.get(
-            "hub.verify_token"
-        )
-
-        challenge = request.args.get(
-            "hub.challenge"
-        )
+        if not WHATSAPP_VERIFY_TOKEN:
+            app.logger.error(
+                "WhatsApp webhook verification is not configured."
+            )
+            return "Webhook verification is not configured", 503
 
         if (
             mode == "subscribe"
-            and token == WHATSAPP_VERIFY_TOKEN
+            and token
+            and hmac.compare_digest(token, WHATSAPP_VERIFY_TOKEN)
+            and challenge
         ):
-
             return challenge, 200
 
-        return (
-            "Verification failed",
-            403
+        return "Verification failed", 403
+
+    # Authenticate the exact raw body Meta signed. Never parse or process
+    # an unauthenticated webhook payload.
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not WHATSAPP_APP_SECRET or not signature.startswith("sha256="):
+        app.logger.warning(
+            "Rejected WhatsApp webhook: missing signature configuration/header."
         )
+        return "Unauthorized", 401
 
-    data = request.get_json(
-        silent=True
-    )
+    expected_signature = "sha256=" + hmac.new(
+        WHATSAPP_APP_SECRET.encode("utf-8"),
+        request.get_data(cache=True),
+        hashlib.sha256,
+    ).hexdigest()
 
-    app.logger.warning(
-        "WHATSAPP WEBHOOK PAYLOAD: %s",
-        data
-    )
+    if not hmac.compare_digest(signature, expected_signature):
+        app.logger.warning(
+            "Rejected WhatsApp webhook: signature verification failed."
+        )
+        return "Unauthorized", 401
+
+    data = request.get_json(silent=True)
 
     if not isinstance(
         data,
@@ -6039,6 +6868,8 @@ def whatsapp_webhook():
     ):
 
         return "OK", 200
+
+    webhook_retry_required = False
 
     try:
 
@@ -6096,19 +6927,34 @@ def whatsapp_webhook():
 
                     continue
 
-                messages = value.get(
-                    "messages",
-                    []
-                )
+                messages = value.get("messages", [])
+                if not isinstance(messages, list):
+                    messages = []
+                statuses = value.get("statuses", [])
+                if not isinstance(statuses, list):
+                    statuses = []
+                if not messages and not statuses:
+                    continue
 
-                if (
-                    not isinstance(
-                        messages,
-                        list
-                    )
-                    or not messages
-                ):
+                business = find_whatsapp_business(value)
+                if not business:
+                    if messages:
+                        app.logger.error(
+                            "No restaurant is mapped to the signed WhatsApp webhook."
+                        )
+                        return "Business mapping unavailable", 503
+                    continue
 
+                for status_event in statuses:
+                    try:
+                        apply_whatsapp_delivery_status(status_event, business.id)
+                    except Exception:
+                        db.session.rollback()
+                        app.logger.exception(
+                            "WhatsApp delivery receipt processing failed."
+                        )
+
+                if not messages:
                     continue
 
                 contacts = value.get(
@@ -6123,325 +6969,742 @@ def whatsapp_webhook():
 
                     contacts = []
 
-                business = find_whatsapp_business(
-                    value
-                )
-
-                if not business:
-
-                    continue
-
                 for wa_message in messages:
-
-                    if not isinstance(
-                        wa_message,
-                        dict
-                    ):
+                    if not isinstance(wa_message, dict):
                         continue
 
-                    message_id = (
-                        wa_message.get(
-                            "id"
-                        )
-                    )
-
+                    message_id = wa_message.get("id")
                     if not message_id:
-
-                        app.logger.warning(
-                            "WhatsApp message has no message ID."
-                        )
-
+                        app.logger.warning("WhatsApp message has no message ID.")
                         continue
+                    message_id = str(message_id)
+
+                    from_phone = wa_message.get("from")
+                    message_type = wa_message.get("type")
 
                     with WHATSAPP_IN_FLIGHT_LOCK:
-
                         if message_id in WHATSAPP_IN_FLIGHT:
-
-                            app.logger.info(
-                                "Skipping duplicate WhatsApp "
-                                "message: %s",
-                                message_id
-                            )
-
                             continue
+                        WHATSAPP_IN_FLIGHT.add(message_id)
 
-                        WHATSAPP_IN_FLIGHT.add(
-                            message_id
-                        )
-
-                    from_phone = (
-                        wa_message.get(
-                            "from"
-                        )
+                    claim_result = claim_whatsapp_message(
+                        message_id,
+                        business.id,
+                        from_phone,
                     )
-
-                    message_type = (
-                        wa_message.get(
-                            "type"
-                        )
-                    )
-
-                    # ------------------------------------------------
-                    # TEXT MESSAGE
-                    # ------------------------------------------------
-
-                    if message_type == "text":
-
-                        text_body = (
-                            wa_message.get(
-                                "text",
-                                {}
-                            )
-                            or {}
-                        ).get(
-                            "body",
-                            ""
-                        ).strip()
-
-                    # ------------------------------------------------
-                    # VOICE MESSAGE
-                    # ------------------------------------------------
-
-                    elif message_type == "audio":
-
-                        audio_data = (
-                            wa_message.get(
-                                "audio",
-                                {}
-                            )
-                            or {}
-                        )
-
-                        media_id = audio_data.get(
-                            "id"
-                        )
-
-                        if not media_id:
-
-                            app.logger.warning(
-                                "WhatsApp audio message "
-                                "has no media ID."
-                            )
-
-                            with WHATSAPP_IN_FLIGHT_LOCK:
-
-                                WHATSAPP_IN_FLIGHT.discard(
-                                    message_id
-                                )
-
-                            continue
-
-                        WHATSAPP_EXECUTOR.submit(
-                            process_whatsapp_audio_async,
-                            business.id,
-                            from_phone,
-                            media_id,
-                            (
-                                contact_name
-                                if "contact_name" in locals()
-                                else "New Customer"
-                            ),
-                            message_id,
-                        )
-
-                        continue
-
-
-                        try:
-
-                            text_body = (
-                                process_whatsapp_audio(
-                                    media_id
-                                )
-                            )
-
-                        except Exception:
-
-                            app.logger.exception(
-                                "Failed to process WhatsApp "
-                                "voice message from %s",
-                                from_phone
-                            )
-
-                            send_whatsapp_message(
-                                from_phone,
-                                "Sorry, I couldn't understand "
-                                "that voice message. Please "
-                                "try again."
-                            )
-
-                            with WHATSAPP_IN_FLIGHT_LOCK:
-
-                                WHATSAPP_IN_FLIGHT.discard(
-                                    message_id
-                                )
-
-                            continue
-
-                    # ------------------------------------------------
-                    # IMAGE MESSAGE
-                    # ------------------------------------------------
-
-                    elif message_type == "image":
-
-                        image_data = (
-                            wa_message.get(
-                                "image",
-                                {}
-                            )
-                            or {}
-                        )
-
-                        media_id = image_data.get(
-                            "id"
-                        )
-
-                        caption = (
-                            image_data.get(
-                                "caption",
-                                ""
-                            )
-                            or ""
-                        ).strip()
-
-                        if not media_id:
-
-                            app.logger.warning(
-                                "WhatsApp image message "
-                                "has no media ID."
-                            )
-
-                            with WHATSAPP_IN_FLIGHT_LOCK:
-
-                                WHATSAPP_IN_FLIGHT.discard(
-                                    message_id
-                                )
-
-                            continue
-
-                        WHATSAPP_EXECUTOR.submit(
-                            process_whatsapp_image_async,
-                            business.id,
-                            from_phone,
-                            media_id,
-                            caption,
-                            (
-                                contact_name
-                                if "contact_name" in locals()
-                                else "New Customer"
-                            ),
-                            message_id,
-                        )
-
-                        continue
-
-                    # ------------------------------------------------
-                    # UNSUPPORTED MESSAGE TYPE
-                    # ------------------------------------------------
-
-                    else:
-
-                        app.logger.info(
-                            "Ignoring unsupported WhatsApp "
-                            "message type: %s",
-                            message_type
-                        )
-
+                    if claim_result is not True:
                         with WHATSAPP_IN_FLIGHT_LOCK:
-
-                            WHATSAPP_IN_FLIGHT.discard(
-                                message_id
-                            )
-
+                            WHATSAPP_IN_FLIGHT.discard(message_id)
+                        if claim_result is None:
+                            webhook_retry_required = True
                         continue
 
-                    if not from_phone or not text_body:
-
-                        with WHATSAPP_IN_FLIGHT_LOCK:
-
-                            WHATSAPP_IN_FLIGHT.discard(
-                                message_id
-                            )
-
-                        continue
-
-                    # ------------------------------------------------
-                    # SEND WHATSAPP MESSAGE TO N8N
-                    # ------------------------------------------------
-
-                    n8n_webhook_url = os.environ.get(
-                        "N8N_WEBHOOK_URL"
-                    )
-
-                    # n8n is optional. Do not attempt localhost/127.0.0.1
-                    # webhooks when the local n8n service is not running.
-                    if (
-                        n8n_webhook_url
-                        and not n8n_webhook_url.startswith(
-                            ("http://localhost:", "http://127.0.0.1:")
-                        )
-                    ):
-
-                        WHATSAPP_EXECUTOR.submit(
-                            send_n8n_webhook_async,
-                            n8n_webhook_url,
+                    if not from_phone:
+                        fail_claimed_whatsapp_message(
                             message_id,
-                            business.id,
-                            from_phone,
-                            message_type,
-                            text_body,
+                            ValueError("WhatsApp sender phone is missing."),
                         )
+                        with WHATSAPP_IN_FLIGHT_LOCK:
+                            WHATSAPP_IN_FLIGHT.discard(message_id)
+                        continue
 
-                    contact_name = (
-                        "New Customer"
-                    )
-
+                    # Resolve the contact for this message only. Never reuse
+                    # a name left in local variables by a previous message.
+                    contact_name = "New Customer"
                     for contact in contacts:
-
-                        if not isinstance(
-                            contact,
-                            dict
-                        ):
-
+                        if not isinstance(contact, dict):
                             continue
-
-                        if (
-                            contact.get(
-                                "wa_id"
-                            )
-                            == from_phone
-                        ):
-
+                        if str(contact.get("wa_id") or "") != str(from_phone):
+                            continue
+                        profile = contact.get("profile") or {}
+                        if isinstance(profile, dict):
                             contact_name = (
+                                profile.get("name") or "New Customer"
+                            ).strip() or "New Customer"
+                        break
 
-                                contact.get(
-                                    "profile",
-                                    {}
-                                )
-                                or {}
-                            ).get(
-                                "name",
-                                "New Customer"
+                    try:
+                        if message_type == "audio":
+                            audio_data = wa_message.get("audio") or {}
+                            media_id = (
+                                audio_data.get("id")
+                                if isinstance(audio_data, dict)
+                                else None
                             )
+                            if not media_id:
+                                fail_claimed_whatsapp_message(
+                                    message_id,
+                                    ValueError("WhatsApp audio media ID is missing."),
+                                )
+                                with WHATSAPP_IN_FLIGHT_LOCK:
+                                    WHATSAPP_IN_FLIGHT.discard(message_id)
+                                continue
 
                             WHATSAPP_EXECUTOR.submit(
-                       process_whatsapp_message_async,
-                       business.id,
-                       from_phone,
-                       text_body,
-                       contact_name,
-                       message_id,
-)
+                                run_whatsapp_idempotent_worker,
+                                process_whatsapp_audio_async,
+                                message_id,
+                                business.id,
+                                from_phone,
+                                media_id,
+                                contact_name,
+                                message_id,
+                            )
+                            continue
+
+                        if message_type == "image":
+                            image_data = wa_message.get("image") or {}
+                            if not isinstance(image_data, dict):
+                                image_data = {}
+                            media_id = image_data.get("id")
+                            caption = (image_data.get("caption") or "").strip()
+                            if not media_id:
+                                fail_claimed_whatsapp_message(
+                                    message_id,
+                                    ValueError("WhatsApp image media ID is missing."),
+                                )
+                                with WHATSAPP_IN_FLIGHT_LOCK:
+                                    WHATSAPP_IN_FLIGHT.discard(message_id)
+                                continue
+
+                            WHATSAPP_EXECUTOR.submit(
+                                run_whatsapp_idempotent_worker,
+                                process_whatsapp_image_async,
+                                message_id,
+                                business.id,
+                                from_phone,
+                                media_id,
+                                caption,
+                                contact_name,
+                                message_id,
+                            )
+                            continue
+
+                        if message_type != "text":
+                            record = WhatsAppMessage.query.filter_by(
+                                message_id=message_id
+                            ).first()
+                            if record:
+                                record.status = "ignored"
+                                record.owner_token = None
+                                record.lease_expires_at = None
+                                record.updated_at = datetime.now(timezone.utc)
+                                db.session.commit()
+                            with WHATSAPP_IN_FLIGHT_LOCK:
+                                WHATSAPP_IN_FLIGHT.discard(message_id)
+                            continue
+
+                        text_data = wa_message.get("text") or {}
+                        text_body = (
+                            text_data.get("body", "")
+                            if isinstance(text_data, dict)
+                            else ""
+                        )
+                        text_body = (text_body or "").strip()
+                        if not text_body:
+                            fail_claimed_whatsapp_message(
+                                message_id,
+                                ValueError("WhatsApp text body is empty."),
+                            )
+                            with WHATSAPP_IN_FLIGHT_LOCK:
+                                WHATSAPP_IN_FLIGHT.discard(message_id)
+                            continue
+
+                        # n8n is optional and must never block the core agent.
+                        n8n_webhook_url = os.environ.get("N8N_WEBHOOK_URL", "")
+                        if (
+                            n8n_webhook_url
+                            and not n8n_webhook_url.startswith(
+                                ("http://localhost:", "http://127.0.0.1:")
+                            )
+                        ):
+                            try:
+                                WHATSAPP_EXECUTOR.submit(
+                                    send_n8n_webhook_async,
+                                    n8n_webhook_url,
+                                    message_id,
+                                    business.id,
+                                    from_phone,
+                                    message_type,
+                                    text_body,
+                                )
+                            except Exception:
+                                app.logger.warning(
+                                    "Optional n8n task could not be queued."
+                                )
+
+                        WHATSAPP_EXECUTOR.submit(
+                            run_whatsapp_idempotent_worker,
+                            process_whatsapp_message_async,
+                            message_id,
+                            business.id,
+                            from_phone,
+                            text_body,
+                            contact_name,
+                            message_id,
+                        )
+
+                    except Exception as submit_error:
+                        fail_claimed_whatsapp_message(
+                            message_id,
+                            submit_error,
+                            retryable=True,
+                        )
+                        webhook_retry_required = True
+                        with WHATSAPP_IN_FLIGHT_LOCK:
+                            WHATSAPP_IN_FLIGHT.discard(message_id)
+                        app.logger.exception(
+                            "WhatsApp message could not be queued (message_id=%s).",
+                            message_id,
+                        )
 
     except Exception:
-
         db.session.rollback()
+        app.logger.exception("WhatsApp webhook processing failed.")
+        return "Temporary processing error", 500
 
-        app.logger.exception(
-            "WhatsApp webhook processing failed."
-        )
+    if webhook_retry_required:
+        return "Temporary queue failure", 503
 
     return "OK", 200
+
+
+
+# ============================================================
+# DURABLE WHATSAPP MESSAGE IDEMPOTENCY
+# ============================================================
+
+WHATSAPP_MESSAGE_STALE_SECONDS = int(
+    os.environ.get(
+        "WHATSAPP_MESSAGE_STALE_SECONDS",
+        "900"
+    )
+)
+
+
+def claim_whatsapp_message(
+    message_id,
+    business_id,
+    from_phone=None
+):
+    """Atomically claim or safely reclaim one durable WhatsApp turn.
+
+    The public bool/None contract is retained for existing webhook callers.
+    A unique owner token and expiring lease are stored on the existing
+    whatsapp_message row; a saved response is always delivery-only.
+    Legacy processing rows without a lease are sent to manual review rather
+    than replayed, until turn-effect idempotency is fully deployed.
+    """
+    if not message_id:
+        return False
+
+    from sqlalchemy import update as sa_update
+    from sqlalchemy.exc import IntegrityError
+    from services.whatsapp_lease import LEASE_DURATION_SECONDS
+    from uuid import uuid4
+
+    message_id = str(message_id)
+    now = datetime.now(timezone.utc)
+    stale_cutoff = now - timedelta(seconds=WHATSAPP_MESSAGE_STALE_SECONDS)
+    owner_token = uuid4().hex
+    lease_expires_at = now + timedelta(seconds=LEASE_DURATION_SECONDS)
+
+    try:
+        record = (
+            WhatsAppMessage.query
+            .filter_by(message_id=message_id)
+            .with_for_update()
+            .first()
+        )
+
+        if record is None:
+            db.session.add(WhatsAppMessage(
+                message_id=message_id,
+                business_id=int(business_id),
+                from_phone=str(from_phone) if from_phone else None,
+                status="processing",
+                attempts=1,
+                processing_started_at=now,
+                created_at=now,
+                updated_at=now,
+                owner_token=owner_token,
+                lease_expires_at=lease_expires_at,
+            ))
+            db.session.commit()
+            app.logger.info("Claimed WhatsApp message with durable lease (message_id=%s).", message_id)
+            return True
+
+        if record.status in {"completed", "ignored", "needs_review", "human_pending"}:
+            db.session.commit()
+            return False
+
+        has_saved_response = bool(record.response_text)
+        target_status = None
+        reclaim_predicate = None
+
+        # A provider status receipt proves Meta accepted the persisted reply.
+        # If the sender crashed before finalizing the outbox row, do not resend
+        # an already accepted message after its delivery lease becomes free.
+        if (
+            record.status in {"delivery_pending", "delivering"}
+            and has_saved_response
+            and record.delivery_status in {"sent", "delivered", "read"}
+        ):
+            expiry = record.lease_expires_at
+            if expiry is not None and expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            lease_is_active = bool(
+                record.owner_token
+                and expiry is not None
+                and expiry > now
+            )
+            if not lease_is_active:
+                record.status = "completed"
+                record.completed_at = record.completed_at or now
+                record.updated_at = now
+                record.owner_token = None
+                record.lease_expires_at = None
+                record.last_error = None
+                db.session.commit()
+                return False
+
+        if record.status == "delivery_pending" and has_saved_response:
+            target_status = "delivering"
+            reclaim_predicate = "delivery_pending"
+        elif record.status == "failed":
+            if (record.last_error or "").startswith("Retryable:"):
+                target_status = "processing"
+                reclaim_predicate = sa_update  # marker; predicate below
+            else:
+                record.status = "needs_review"
+                record.last_error = record.last_error or "Failed message requires manual review."
+                record.updated_at = now
+                db.session.commit()
+                return False
+        elif record.status in {"processing", "delivering"}:
+            if has_saved_response:
+                target_status = "delivering"
+            else:
+                target_status = "processing"
+
+            current_owner = record.owner_token
+            expiry = record.lease_expires_at
+            if expiry is not None and expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+
+            if current_owner:
+                # Only the database predicate below can reclaim an owned row.
+                reclaim_predicate = "owned_expired"
+            else:
+                updated_at = record.updated_at or record.created_at or now
+                if updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=timezone.utc)
+                if updated_at <= stale_cutoff:
+                    if has_saved_response:
+                        target_status = "delivering"
+                        reclaim_predicate = "legacy_delivery_stale"
+                    else:
+                        record.status = "needs_review"
+                        record.last_error = (
+                            "Legacy worker expired without a durable lease; "
+                            "automatic replay was blocked pending idempotency migration."
+                        )
+                        record.updated_at = now
+                        db.session.commit()
+                        return False
+                else:
+                    db.session.commit()
+                    return False
+
+            if current_owner and (expiry is None or expiry <= now):
+                reclaim_predicate = "owned_expired"
+            elif current_owner:
+                db.session.commit()
+                return False
+        else:
+            db.session.commit()
+            return False
+
+        query = sa_update(WhatsAppMessage).where(
+            WhatsAppMessage.id == record.id,
+            WhatsAppMessage.status == record.status,
+        )
+
+        if reclaim_predicate == "owned_expired":
+            query = query.where(
+                WhatsAppMessage.owner_token == record.owner_token,
+                or_(
+                    WhatsAppMessage.lease_expires_at.is_(None),
+                    WhatsAppMessage.lease_expires_at <= now,
+                ),
+            )
+        elif reclaim_predicate == "legacy_delivery_stale":
+            query = query.where(
+                WhatsAppMessage.owner_token.is_(None),
+                WhatsAppMessage.updated_at <= stale_cutoff,
+            )
+        elif record.status == "failed":
+            query = query.where(
+                WhatsAppMessage.last_error.like("Retryable:%")
+            )
+        elif record.status == "delivery_pending":
+            query = query.where(WhatsAppMessage.response_text.isnot(None))
+
+        values = {
+            "status": target_status,
+            "owner_token": owner_token,
+            "lease_expires_at": lease_expires_at,
+            "attempts": WhatsAppMessage.attempts + 1,
+            "updated_at": now,
+            "last_error": None,
+        }
+        if target_status == "processing":
+            values["processing_started_at"] = now
+
+        changed = db.session.execute(
+            query.values(**values).execution_options(synchronize_session=False)
+        ).rowcount
+        if changed != 1:
+            db.session.rollback()
+            return False
+
+        db.session.commit()
+        app.logger.info(
+            "Reclaimed WhatsApp message with durable lease (message_id=%s status=%s).",
+            message_id,
+            target_status,
+        )
+        return True
+
+    except IntegrityError:
+        db.session.rollback()
+        # A competing first-delivery insert won the unique message_id race.
+        return False
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Failed claiming WhatsApp message (message_id=%s).", message_id)
+        return None
+
+
+def complete_whatsapp_message(message_id):
+    """Finalize a message only when the current worker still owns it."""
+    if not message_id:
+        return False
+
+    try:
+        with app.app_context():
+            from services.whatsapp_lease import current_owner_token
+            owner_token = current_owner_token()
+            query = WhatsAppMessage.query.filter_by(message_id=str(message_id))
+            record = query.with_for_update().first()
+            if not record:
+                return False
+            if record.status in {"completed", "human_pending", "ignored"}:
+                return True
+            if record.owner_token or owner_token:
+                if not owner_token or record.owner_token != owner_token:
+                    return False
+            if record.response_text and record.status == "delivery_pending":
+                deliver_whatsapp_response(message_id)
+                return False
+            record.status = "needs_review"
+            record.last_error = "Worker returned without persisting and delivering a reply."
+            record.owner_token = None
+            record.lease_expires_at = None
+            record.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+            return True
+    except Exception:
+        with app.app_context():
+            db.session.rollback()
+        app.logger.exception("Failed finalizing WhatsApp message (message_id=%s).", message_id)
+        return False
+
+
+def fail_whatsapp_message(
+    message_id,
+    error=None,
+    retryable=False,
+    owner_token_override=None,
+):
+    """Preserve saved replies for delivery-only retry; never replay uncertain effects."""
+    if not message_id:
+        return False
+
+    try:
+        with app.app_context():
+            from services.whatsapp_lease import current_owner_token
+            owner_token = current_owner_token() or owner_token_override
+            query = WhatsAppMessage.query.filter_by(message_id=str(message_id))
+            if owner_token:
+                query = query.filter_by(owner_token=owner_token)
+            record = query.with_for_update().first()
+            if not record:
+                return False
+            if record.owner_token or owner_token:
+                if not owner_token or record.owner_token != owner_token:
+                    return False
+
+            record.status = (
+                "delivery_pending"
+                if record.response_text
+                else ("failed" if retryable else "needs_review")
+            )
+            error_type = type(error).__name__ if error is not None else "UnknownError"
+            record.last_error = (
+                f"Retryable: {error_type}"
+                if retryable and not record.response_text
+                else f"Worker failed: {error_type}"
+            )
+            record.owner_token = None
+            record.lease_expires_at = None
+            record.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+            return True
+    except Exception:
+        with app.app_context():
+            db.session.rollback()
+        app.logger.exception("Failed recording WhatsApp worker failure (message_id=%s).", message_id)
+        return False
+
+
+
+def fail_claimed_whatsapp_message(message_id, error=None, retryable=False):
+    """Fail a just-claimed webhook message using its exact DB owner token."""
+    record = WhatsAppMessage.query.filter_by(
+        message_id=str(message_id)
+    ).first()
+    if record is None or not record.owner_token:
+        return False
+    return fail_whatsapp_message(
+        message_id,
+        error,
+        retryable=retryable,
+        owner_token_override=record.owner_token,
+    )
+
+def run_whatsapp_idempotent_worker(worker, message_id, *args):
+    """Run a turn under its DB lease; saved responses remain delivery-only."""
+    from services.whatsapp_lease import hold_message_lease
+
+    try:
+        with app.app_context():
+            record = WhatsAppMessage.query.filter_by(
+                message_id=str(message_id)
+            ).first()
+            owner_token = record.owner_token if record else None
+            has_saved_response = bool(
+                record
+                and record.response_text
+                and record.status in {"delivery_pending", "delivering", "processing"}
+            )
+            if owner_token:
+                # Validate/fence ownership synchronously before invoking any
+                # AI or order mutation. The background heartbeat alone would
+                # otherwise leave a window before its first 60-second tick.
+                from services.whatsapp_lease import heartbeat_lease
+                if not heartbeat_lease(message_id, owner_token):
+                    raise RuntimeError(
+                        "WhatsApp worker could not validate its message lease before execution."
+                    )
+
+        with hold_message_lease(
+            message_id,
+            owner_token,
+            app.app_context,
+        ) as heartbeat:
+            if has_saved_response:
+                result = deliver_whatsapp_response(message_id)
+            else:
+                result = worker(*args)
+
+            if heartbeat is not None and heartbeat.ownership_lost:
+                raise RuntimeError("WhatsApp worker no longer owns this message lease.")
+
+            if result is WHATSAPP_HUMAN_PENDING:
+                return "human_pending"
+            if result is False:
+                raise RuntimeError("WhatsApp worker reported an unsuccessful result.")
+
+            complete_whatsapp_message(message_id)
+            return result
+
+    except Exception as exc:
+        fail_whatsapp_message(message_id, exc)
+        app.logger.exception("WhatsApp worker failed (message_id=%s).", message_id)
+        return None
+
+    finally:
+        with WHATSAPP_IN_FLIGHT_LOCK:
+            WHATSAPP_IN_FLIGHT.discard(message_id)
+
+
+# ============================================================
+# HUMAN SUPERVISION / CUSTOMER TAKEOVER
+# ============================================================
+
+@app.route(
+    "/business/<int:business_id>/customer/<int:customer_id>/human-takeover",
+    methods=["POST"],
+)
+def update_customer_human_takeover(business_id, customer_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect("/login")
+
+    business = Business.query.filter_by(id=business_id, owner_id=user_id).first()
+    if business is None:
+        return "Business not found", 404
+
+    customer = Customer.query.filter_by(
+        id=customer_id, business_id=business.id
+    ).first()
+    if customer is None:
+        return "Customer not found", 404
+
+    enabled = request.form.get("enabled", "false").strip().lower() in {"1", "true", "yes", "on"}
+    customer.human_takeover = enabled
+    customer.human_takeover_updated_at = datetime.now(timezone.utc)
+    customer.human_takeover_updated_by = user_id
+    db.session.commit()
+
+    flash(
+        "Human takeover enabled. New WhatsApp messages will wait for the team."
+        if enabled else
+        "AI assistant resumed for new WhatsApp messages. Existing staff replies remain available.",
+        "success",
+    )
+    return redirect(f"/business/{business.id}/customer/{customer.id}")
+
+
+@app.route(
+    "/business/<int:business_id>/customer/<int:customer_id>/conversation/<int:conversation_id>/reply",
+    methods=["POST"],
+)
+def reply_to_human_conversation(business_id, customer_id, conversation_id):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect("/login")
+
+    business = Business.query.filter_by(id=business_id, owner_id=user_id).first()
+    if business is None:
+        return "Business not found", 404
+
+    customer = Customer.query.filter_by(
+        id=customer_id, business_id=business.id
+    ).first()
+    if customer is None:
+        return "Customer not found", 404
+
+    conversation = Conversation.query.filter_by(
+        id=conversation_id, customer_id=customer.id
+    ).first()
+    if conversation is None:
+        return "Conversation not found", 404
+    if conversation.response_source != "human_pending":
+        return "This message is no longer waiting for a staff reply.", 409
+
+    reply_text = (request.form.get("reply") or "").strip()
+    if not reply_text or len(reply_text) > 4000:
+        flash("Enter a reply between 1 and 4,000 characters.", "error")
+        return redirect(f"/business/{business.id}/customer/{customer.id}")
+
+    if not conversation.whatsapp_message_id:
+        return "The original WhatsApp message reference is missing.", 409
+
+    record = (
+        WhatsAppMessage.query
+        .filter_by(
+            message_id=conversation.whatsapp_message_id,
+            business_id=business.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if record is None or record.status != "human_pending":
+        return "The original WhatsApp message is not available for reply.", 409
+
+    # Persist the exact human reply into the durable outbox before delivery.
+    from services.whatsapp_lease import LEASE_DURATION_SECONDS, hold_message_lease
+    human_reply_owner = uuid4().hex
+    now = datetime.now(timezone.utc)
+    conversation.response = reply_text
+    conversation.response_source = "human_delivery_pending"
+    record.response_text = reply_text
+    record.status = "delivering"
+    record.owner_token = human_reply_owner
+    record.lease_expires_at = now + timedelta(seconds=LEASE_DURATION_SECONDS)
+    record.last_error = None
+    record.updated_at = now
+    db.session.commit()
+
+    try:
+        with hold_message_lease(
+            record.message_id,
+            human_reply_owner,
+            app.app_context,
+        ):
+            deliver_whatsapp_response(record.message_id)
+    except Exception:
+        db.session.rollback()
+        pending = WhatsAppMessage.query.filter_by(
+            message_id=record.message_id,
+            owner_token=human_reply_owner,
+        ).with_for_update().first()
+        if pending is not None and pending.status != "completed":
+            pending.status = "delivery_pending"
+            pending.owner_token = None
+            pending.lease_expires_at = None
+            pending.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
+        app.logger.exception(
+            "Human WhatsApp reply saved but delivery remains pending (message_id=%s).",
+            record.message_id,
+        )
+        flash("Reply saved. WhatsApp delivery is pending an automatic retry.", "warning")
+    else:
+        flash("Reply sent to the customer.", "success")
+
+    return redirect(f"/business/{business.id}/customer/{customer.id}")
+
+
+@app.route("/business/<int:business_id>/inbox", methods=["GET"])
+def human_supervision_inbox(business_id):
+    """Central owner inbox for inbound WhatsApp messages awaiting staff."""
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect("/login")
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=user_id,
+    ).first()
+    if business is None:
+        return "Business not found", 404
+
+    pending_rows = (
+        db.session.query(Conversation, Customer)
+        .join(Customer, Conversation.customer_id == Customer.id)
+        .filter(
+            Customer.business_id == business.id,
+            Conversation.response_source == "human_pending",
+        )
+        .order_by(Conversation.id.asc())
+        .limit(100)
+        .all()
+    )
+    from services.ai.human_escalation import detect_human_escalation
+    pending = [
+        (conversation, customer, detect_human_escalation(conversation.message))
+        for conversation, customer in pending_rows
+    ]
+
+    return render_template(
+        "human_supervision_inbox.html",
+        business=business,
+        pending=pending,
+        pending_count=len(pending),
+    )
 
 
 # ============================================================
@@ -6895,7 +8158,7 @@ PAYDUNYA_MODE = os.environ.get(
 ).lower()
 
 
-if PAYDUNYA_MODE == "live":
+if PAYDUNYA_MODE in {"live", "production"}:
 
     PAYDUNYA_BASE_URL = (
         "https://app.paydunya.com/api/v1"
@@ -6957,7 +8220,61 @@ def paydunya_headers():
     }
 
 
+_PAYDUNYA_INVOICE_LOCKS = {}
+_PAYDUNYA_INVOICE_LOCKS_GUARD = Lock()
+
+
+@contextmanager
+def _paydunya_invoice_lock(order_id):
+    """Serialize invoice creation per order inside this worker process.
+
+    PostgreSQL row locking below remains the cross-process protection.
+    The keyed process lock also makes the same behavior deterministic on
+    SQLite, whose FOR UPDATE clause is ignored.
+    """
+    key = int(order_id)
+
+    with _PAYDUNYA_INVOICE_LOCKS_GUARD:
+        entry = _PAYDUNYA_INVOICE_LOCKS.get(key)
+        if entry is None:
+            entry = [Lock(), 0]
+        entry[1] += 1
+        _PAYDUNYA_INVOICE_LOCKS[key] = entry
+
+    lock = entry[0]
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _PAYDUNYA_INVOICE_LOCKS_GUARD:
+            current = _PAYDUNYA_INVOICE_LOCKS.get(key)
+            if current is not None and current[0] is lock:
+                current[1] -= 1
+                if current[1] <= 0:
+                    _PAYDUNYA_INVOICE_LOCKS.pop(key, None)
+
+
 def create_paydunya_invoice(order):
+    """Create or reuse exactly one checkout invoice for a persisted order."""
+    if not order:
+        return {
+            "success": False,
+            "error": "Order not found."
+        }
+
+    order_id = getattr(order, "id", None)
+    if not order_id:
+        return {
+            "success": False,
+            "error": "Order must be persisted before payment."
+        }
+
+    with _paydunya_invoice_lock(order_id):
+        return _create_paydunya_invoice_locked(order)
+
+
+def _create_paydunya_invoice_locked(order):
 
     """
     Create a PayDunya checkout invoice.
@@ -6966,10 +8283,31 @@ def create_paydunya_invoice(order):
     confirms that the payment was completed.
     """
 
+    from services.payments.currency import ensure_paydunya_xof
+    try:
+        ensure_paydunya_xof(order)
+    except ValueError as exc:
+        return {
+            "success": False,
+            "error": str(exc),
+        }
+
     if not paydunya_configured():
         return {
             "success": False,
             "error": "PayDunya credentials are not configured."
+        }
+
+    app_env = str(os.environ.get("APP_ENV", "development")).strip().lower()
+    if PAYDUNYA_MODE in {"live", "production"} and app_env != "production":
+        return {
+            "success": False,
+            "error": "PayDunya live payments require APP_ENV=production.",
+        }
+    if PAYDUNYA_MODE not in {"sandbox", "live", "production"}:
+        return {
+            "success": False,
+            "error": "PAYDUNYA_MODE must be sandbox, live, or production.",
         }
 
     if not order:
@@ -6978,10 +8316,10 @@ def create_paydunya_invoice(order):
             "error": "Order not found."
         }
 
-    if order.status == "Cancelled":
+    if _order_is_cancelled_or_rejected(order):
         return {
             "success": False,
-            "error": "Cancelled orders cannot be paid."
+            "error": "Cancelled or rejected orders cannot be paid."
         }
 
     if is_order_paid(order):
@@ -6992,11 +8330,123 @@ def create_paydunya_invoice(order):
 
     try:
 
+        # Serialize PayDunya invoice creation for this order.
+        #
+        # Without this lock, two simultaneous requests can both
+        # observe payment_token=NULL and both create separate
+        # PayDunya invoices before either request saves its token.
+        #
+        # The lock is intentionally acquired before the external
+        # PayDunya request so another worker cannot create a second
+        # invoice for the same order while the first request is
+        # waiting on PayDunya.
+        locked_order = (
+            Order.query
+            .filter_by(id=order.id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+
+        if not locked_order:
+            db.session.rollback()
+            return {
+                "success": False,
+                "error": "Order not found."
+            }
+
+        order = locked_order
+
+        # Re-check the authoritative order state after acquiring
+        # the row lock. The original request may have waited while
+        # another worker changed the order.
+        if order.payment_status == "Paid":
+            payment_record = Payment.query.filter_by(
+                order_id=order.id
+            ).first()
+
+            return {
+                "success": False,
+                "error": "This order has already been paid.",
+                "already_paid": True,
+                "order_id": order.id,
+                "payment_token": order.payment_token,
+                "checkout_url": (
+                    payment_record.checkout_url
+                    if payment_record
+                    else None
+                )
+            }
+
+        if order.status in {
+            "Cancelled",
+            "Rejected",
+            "Delivered",
+            "Completed"
+        }:
+            return {
+                "success": False,
+                "error": (
+                    f"This order cannot receive a new payment "
+                    f"because its status is {order.status}."
+                ),
+                "order_id": order.id,
+                "status": order.status
+            }
+
+        # Another request may have completed invoice creation
+        # while this request was waiting for the row lock.
+        if getattr(order, "payment_token", None):
+
+            payment_record = Payment.query.filter_by(
+                order_id=order.id
+            ).first()
+
+            if (
+                payment_record
+                and payment_record.status != "Paid"
+            ):
+                return {
+                    "success": True,
+                    "token": str(order.payment_token),
+                    "checkout_url": getattr(
+                        payment_record,
+                        "checkout_url",
+                        None
+                    )
+                }
+
+            if payment_record and payment_record.status == "Paid":
+                return {
+                    "success": False,
+                    "error": "This order has already been paid."
+                }
+
+            return {
+                "success": False,
+                "error": (
+                    "A payment invoice already exists "
+                    "for this order."
+                )
+            }
+
         app.logger.warning(
             "========== PAYDUNYA CREATE FUNCTION REACHED =========="
         )
 
         import requests
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            xof_total = Decimal(str(order.total_price or 0))
+            if not xof_total.is_finite() or xof_total != xof_total.to_integral_value():
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            db.session.rollback()
+            return {
+                "success": False,
+                "error": "PayDunya requires a valid whole-number XOF order total.",
+            }
 
         items = {}
 
@@ -7025,9 +8475,7 @@ def create_paydunya_invoice(order):
         payload = {
             "invoice": {
                 "items": items,
-                "total_amount": int(
-                    float(order.total_price or 0)
-                ),
+                "total_amount": int(xof_total),
                 "description": (
                     f"Order #{order.id} - "
                     f"{order.customer_name}"
@@ -7073,14 +8521,11 @@ def create_paydunya_invoice(order):
             timeout=20
         )
 
-        app.logger.warning(
-            "========== PAYDUNYA RESPONSE %s ==========",
-            response.status_code
-        )
-
-        app.logger.warning(
-            "PayDunya response: %s",
-            response.text[:2000]
+        # Do not log raw provider bodies: they may contain customer details,
+        # invoice URLs, or transaction identifiers.
+        app.logger.info(
+            "PayDunya invoice request completed: http_status=%s",
+            response.status_code,
         )
 
         try:
@@ -7091,15 +8536,13 @@ def create_paydunya_invoice(order):
         if not response.ok:
 
             app.logger.error(
-                "PayDunya HTTP error %s: %s",
+                "PayDunya invoice request failed: http_status=%s",
                 response.status_code,
-                response.text[:1000]
             )
 
             return {
                 "success": False,
                 "error": "PayDunya request failed.",
-                "details": data
             }
 
         response_code = str(
@@ -7108,13 +8551,13 @@ def create_paydunya_invoice(order):
 
         if response_code != "00":
 
+            app.logger.warning(
+                "PayDunya rejected invoice creation: response_code=%s",
+                response_code[:20],
+            )
             return {
                 "success": False,
-                "error": data.get(
-                    "response_text",
-                    "PayDunya could not create the payment."
-                ),
-                "details": data
+                "error": "PayDunya could not create the payment.",
             }
 
         token = data.get("token")
@@ -7190,6 +8633,7 @@ def create_paydunya_invoice(order):
 
             payment_record.method = "PayDunya"
 
+        payment_record.checkout_url = str(checkout_url)
         db.session.commit()
 
         return {
@@ -7278,10 +8722,7 @@ def confirm_paydunya_payment(token):
                     False,
 
                 "error":
-                    "PayDunya status request failed.",
-
-                "details":
-                    data
+                    "PayDunya status request failed."
             }
 
 
@@ -7292,6 +8733,13 @@ def confirm_paydunya_payment(token):
             )
         )
 
+        from services.payments.paydunya import verify_callback_hash
+        if not verify_callback_hash(data.get("hash")):
+            app.logger.error("PayDunya confirmation response hash verification failed.")
+            return {
+                "success": False,
+                "error": "PayDunya confirmation could not be authenticated.",
+            }
 
         if response_code != "00":
 
@@ -7301,15 +8749,7 @@ def confirm_paydunya_payment(token):
                     False,
 
                 "error":
-                    data.get(
-
-                        "response_text",
-
-                        "Unable to verify payment."
-                    ),
-
-                "details":
-                    data
+                    "Unable to verify payment with PayDunya."
             }
 
 
@@ -7341,6 +8781,18 @@ def confirm_paydunya_payment(token):
         ).lower().strip()
 
 
+        total_amount = (
+
+            invoice.get(
+                "total_amount"
+            )
+
+            or data.get(
+                "total_amount"
+            )
+        )
+
+
         transaction_id = (
 
             invoice.get(
@@ -7368,6 +8820,14 @@ def confirm_paydunya_payment(token):
             )
         )
 
+        invoice_token = (
+            invoice.get("token")
+            or data.get("token")
+        )
+        custom_data = data.get("custom_data")
+        if not isinstance(custom_data, dict):
+            custom_data = None
+
 
         return {
 
@@ -7377,11 +8837,20 @@ def confirm_paydunya_payment(token):
             "status":
                 status,
 
+            "total_amount":
+                total_amount,
+
             "transaction_id":
                 transaction_id,
 
             "payment_method":
                 payment_method,
+
+            "invoice_token":
+                invoice_token,
+
+            "custom_data":
+                custom_data,
 
             "data":
                 data
@@ -7408,6 +8877,11 @@ def confirm_paydunya_payment(token):
         }
 
 
+def _order_is_cancelled_or_rejected(order):
+    status = str(getattr(order, "status", "") or "").strip().casefold()
+    return status in {"cancelled", "rejected"}
+
+
 def process_paydunya_payment(token):
 
     """
@@ -7421,25 +8895,45 @@ def process_paydunya_payment(token):
             "error": "Missing payment token."
         }
 
-    order = Order.query.filter_by(
-        payment_token=str(token)
-    ).first()
-
-    if not order:
-        return {
-            "success": False,
-            "error": (
-                "No order was found for "
-                "this payment."
-            )
-        }
-
+    # Verify with PayDunya BEFORE acquiring any database row lock.
+    # External network requests must not hold database locks.
     payment = confirm_paydunya_payment(
         str(token)
     )
 
     if not payment.get("success"):
         return payment
+
+    # Lock the order only for the local state transition.
+    # Concurrent callbacks for the same token serialize here.
+    order = Order.query.filter_by(
+        payment_token=str(token)
+    ).with_for_update().first()
+
+    if not order:
+        app.logger.warning("PayDunya callback has no active order association.")
+        return {
+            "success": True,
+            "paid": False,
+            "status": "unmatched",
+            "error": "No active order is associated with this PayDunya invoice.",
+        }
+
+    # The provider confirmation response must identify the exact invoice
+    # token requested. A successful HTTP response alone is not enough.
+    confirmed_token = str(payment.get("invoice_token") or "").strip()
+    if not confirmed_token or not hmac.compare_digest(confirmed_token, str(token)):
+        db.session.rollback()
+        app.logger.error(
+            "PayDunya invoice token mismatch: order_id=%s",
+            order.id,
+        )
+        return {
+            "success": False,
+            "paid": False,
+            "order_id": order.id,
+            "error": "PayDunya invoice confirmation did not match this order.",
+        }
 
     status = (
         payment.get("status", "")
@@ -7450,32 +8944,204 @@ def process_paydunya_payment(token):
     # SUCCESSFUL PAYMENT
     # ========================================================
 
-    if status in {
-        "completed",
-        "complete",
-        "paid",
-        "success",
-        "successful"
-    }:
+    # PayDunya documents `completed` as the successful terminal status.
+    # Do not accept undocumented aliases such as `success` or `paid`.
+    if status == "completed":
 
-        if order.status == "Cancelled":
+        # Keep the ledger provider identity stable; the channel (MTN, Moov,
+        # card, etc.) is not the payment provider and is not stored here.
+        payment_method = "PayDunya"
+
+        raw_transaction_id = payment.get("transaction_id")
+        transaction_id = (
+            str(raw_transaction_id).strip()
+            if raw_transaction_id is not None
+            else None
+        )
+        if transaction_id == "":
+            transaction_id = None
+        if transaction_id and len(transaction_id) > 150:
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya transaction identifier exceeds the supported length: order_id=%s",
+                order.id,
+            )
             return {
                 "success": False,
                 "paid": False,
-                "error": (
-                    "This order was cancelled "
-                    "and cannot be marked paid."
-                )
+                "order_id": order.id,
+                "error": "PayDunya returned an invalid transaction identifier.",
+            }
+        confirmed_amount = payment.get("total_amount")
+
+        # This application creates PayDunya invoices only for XOF orders.
+        # Re-check the immutable order currency before applying the result.
+        try:
+            from services.payments.currency import ensure_paydunya_xof
+            ensure_paydunya_xof(order)
+        except ValueError as exc:
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya currency guard rejected order_id=%s: %s",
+                order.id,
+                exc,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "The order currency is not supported for this PayDunya invoice.",
             }
 
-        payment_method = (
-            payment.get("payment_method")
-            or "PayDunya"
-        )
+        # The invoice custom_data is provider-persisted metadata, not an
+        # IPN-supplied assertion. It binds the confirmed invoice to both
+        # the local order and its tenant.
+        custom_data = payment.get("custom_data")
+        if not isinstance(custom_data, dict):
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya completed invoice missing custom_data: order_id=%s",
+                order.id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "PayDunya invoice metadata could not be verified.",
+            }
 
-        transaction_id = payment.get(
-            "transaction_id"
-        )
+        if (
+            str(custom_data.get("order_id", "")) != str(order.id)
+            or str(custom_data.get("business_id", "")) != str(order.business_id)
+        ):
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya invoice tenant/order metadata mismatch: order_id=%s business_id=%s",
+                order.id,
+                order.business_id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "PayDunya invoice metadata does not match this order.",
+            }
+
+        # XOF is an integer currency. Decimal avoids float-rounding errors
+        # and rejects missing, NaN, infinite, or malformed provider amounts.
+        from decimal import Decimal, InvalidOperation
+        try:
+            confirmed_amount_decimal = Decimal(str(confirmed_amount))
+            expected_amount_decimal = Decimal(str(order.total_price or 0))
+            if not confirmed_amount_decimal.is_finite():
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya payment amount missing or invalid: order_id=%s",
+                order.id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "PayDunya did not return a valid payment amount.",
+            }
+
+        if confirmed_amount_decimal != expected_amount_decimal:
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya payment amount mismatch: order_id=%s expected=%s confirmed=%s",
+                order.id,
+                expected_amount_decimal,
+                confirmed_amount_decimal,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "The payment amount does not match the order total.",
+            }
+
+        # Lock and validate the tenant-scoped ledger row before changing
+        # either order or payment state.
+        payment_record = Payment.query.filter_by(
+            order_id=order.id
+        ).with_for_update().first()
+        if payment_record and payment_record.business_id != order.business_id:
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya payment ledger tenant mismatch: order_id=%s",
+                order.id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "The payment record does not belong to this restaurant.",
+            }
+
+        # A provider-confirmed payment for an already-cancelled/rejected
+        # order must never reactivate or mark the order paid. Persist an
+        # explicit reconciliation state so the captured funds are visible.
+        if _order_is_cancelled_or_rejected(order):
+            if order.payment_status == "Paid" and payment_record and payment_record.status == "Paid":
+                return {
+                    "success": True,
+                    "paid": True,
+                    "already_processed": True,
+                    "order_id": order.id,
+                    "status": "completed",
+                }
+
+            if transaction_id:
+                reused_transaction = Payment.query.filter(
+                    Payment.transaction_id == str(transaction_id),
+                    Payment.order_id != order.id,
+                ).with_for_update().first()
+                if reused_transaction:
+                    db.session.rollback()
+                    app.logger.error(
+                        "PayDunya review transaction collision: order_id=%s",
+                        order.id,
+                    )
+                    return {
+                        "success": False,
+                        "paid": False,
+                        "order_id": order.id,
+                        "error": "This payment transaction is already associated with another order.",
+                    }
+
+            if not payment_record:
+                payment_record = Payment(
+                    order_id=order.id,
+                    business_id=order.business_id,
+                    amount=float(expected_amount_decimal),
+                    status="NeedsReview",
+                    method="PayDunya",
+                )
+                db.session.add(payment_record)
+
+            payment_record.status = "NeedsReview"
+            payment_record.method = "PayDunya"
+            payment_record.amount = float(expected_amount_decimal)
+            payment_record.checkout_url = None
+            if transaction_id:
+                payment_record.transaction_id = str(transaction_id)
+
+            db.session.commit()
+            app.logger.error(
+                "PayDunya completed payment requires reconciliation: cancelled_order_id=%s business_id=%s",
+                order.id,
+                order.business_id,
+            )
+            return {
+                "success": True,
+                "paid": False,
+                "order_id": order.id,
+                "status": "review_required",
+                "error": "Payment was received for a cancelled order and requires manual reconciliation.",
+            }
 
         # ----------------------------------------------------
         # MARK ORDER AS PAID
@@ -7491,10 +9157,6 @@ def process_paydunya_payment(token):
         # MARK PAYMENT RECORD AS PAID
         # ----------------------------------------------------
 
-        payment_record = Payment.query.filter_by(
-            order_id=order.id
-        ).first()
-
         if not payment_record:
             payment_record = Payment(
                 order_id=order.id,
@@ -7506,13 +9168,119 @@ def process_paydunya_payment(token):
             )
 
             db.session.add(payment_record)
+            db.session.flush()
+
+        # Idempotency guard: the order may already have been
+        # finalized by an earlier PayDunya callback.
+        if (
+            order.payment_status == "Paid"
+            and payment_record.status == "Paid"
+        ):
+            return {
+                "success": True,
+                "paid": True,
+                "already_processed": True,
+                "order_id": order.id,
+                "status": "Completed"
+            }
+
+        # A PayDunya transaction must never be attached
+        # to a different order.
+        if transaction_id:
+            existing_transaction = (
+                Payment.query
+                .filter(
+                    Payment.transaction_id == str(transaction_id),
+                    Payment.order_id != order.id,
+                )
+                .with_for_update()
+                .first()
+            )
+
+            if existing_transaction:
+                db.session.rollback()
+                app.logger.error(
+                    "Payment transaction reuse detected: order_id=%s existing_order_id=%s",
+                    order.id,
+                    existing_transaction.order_id,
+                )
+                return {
+                    "success": False,
+                    "paid": False,
+                    "error": (
+                        "This payment transaction is already "
+                        "associated with another order."
+                    ),
+                }
 
         payment_record.mark_paid(
             method=payment_method,
             transaction_id=transaction_id
         )
 
-        db.session.commit()
+        try:
+            db.session.commit()
+
+        except Exception as exc:
+            from sqlalchemy.exc import IntegrityError
+
+            if not isinstance(exc, IntegrityError):
+                db.session.rollback()
+                raise
+
+            # The UNIQUE(transaction_id) constraint protects against
+            # two concurrent callbacks passing the application-level
+            # lookup at the same time.
+            db.session.rollback()
+
+            if transaction_id:
+                committed_transaction = (
+                    Payment.query
+                    .filter(
+                        Payment.transaction_id == str(transaction_id)
+                    )
+                    .first()
+                )
+
+                if committed_transaction:
+                    if committed_transaction.order_id == order.id:
+                        # Another callback already finalized this same
+                        # order with this transaction.
+                        return {
+                            "success": True,
+                            "paid": True,
+                            "already_processed": True,
+                            "order_id": order.id,
+                            "status": "Completed"
+                        }
+
+                    app.logger.error(
+                        "Payment transaction collision: order_id=%s existing_order_id=%s",
+                        order.id,
+                        committed_transaction.order_id,
+                    )
+
+                    return {
+                        "success": False,
+                        "paid": False,
+                        "error": (
+                            "This payment transaction is already "
+                            "associated with another order."
+                        ),
+                    }
+
+            app.logger.exception(
+                "Payment database integrity error for order %s.",
+                order.id,
+            )
+
+            return {
+                "success": False,
+                "paid": False,
+                "error": (
+                    "Payment could not be finalized safely."
+                ),
+            }
 
         return {
             "success": True,
@@ -7531,12 +9299,63 @@ def process_paydunya_payment(token):
         "failed",
         "declined"
     }:
+        payment_record = Payment.query.filter_by(
+            order_id=order.id
+        ).with_for_update().first()
+
+        if payment_record and payment_record.business_id != order.business_id:
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya terminal callback ledger tenant mismatch: order_id=%s",
+                order.id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "The payment record does not belong to this restaurant.",
+            }
+
+        if order.payment_status == "Paid" or (
+            payment_record and payment_record.status == "Paid"
+        ):
+            db.session.rollback()
+            app.logger.error(
+                "PayDunya terminal status conflicts with locally paid order_id=%s",
+                order.id,
+            )
+            return {
+                "success": False,
+                "paid": False,
+                "order_id": order.id,
+                "error": "Provider payment status conflicts with the recorded payment; manual review is required.",
+            }
+
+        if not payment_record:
+            payment_record = Payment(
+                order_id=order.id,
+                business_id=order.business_id,
+                amount=float(order.total_price or 0),
+                method="PayDunya",
+            )
+            db.session.add(payment_record)
+
+        payment_record.status = (
+            "Cancelled" if status in {"cancelled", "canceled"} else "Failed"
+        )
+        payment_record.method = "PayDunya"
+        payment_record.checkout_url = None
+        # A provider-confirmed terminal invoice can be retried. The old token
+        # is no longer an active order association; late callbacks are safely
+        # acknowledged as unmatched and can never mark a different order paid.
+        order.payment_token = None
+        db.session.commit()
 
         return {
             "success": True,
             "paid": False,
             "order_id": order.id,
-            "status": status
+            "status": status,
         }
 
     # ========================================================
@@ -7678,8 +9497,6 @@ def paydunya_return():
             400
         )
 
-    result = process_paydunya_payment(token)
-
     order = Order.query.filter_by(
         payment_token=token
     ).first()
@@ -7689,6 +9506,26 @@ def paydunya_return():
             "Order not found.",
             404
         )
+
+    result = process_paydunya_payment(token)
+
+    if result.get("status") == "review_required":
+        return f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment Needs Review</title>
+</head>
+<body style="font-family:Arial,sans-serif;max-width:560px;margin:70px auto;padding:24px;line-height:1.6;color:#1f2937">
+    <h1>Payment received — order needs review</h1>
+    <p>PayDunya confirmed a payment, but this order was already cancelled. The order has not been reactivated.</p>
+    <p>Please contact the restaurant to reconcile the payment.</p>
+    <strong>Order #{order.id}</strong>
+</body>
+</html>
+""", 200
 
     if result.get("paid"):
         return f"""
@@ -7796,6 +9633,51 @@ def paydunya_return():
 # PAYDUNYA: IPN / CALLBACK
 # ============================================================
 
+def _parse_paydunya_callback_data():
+    """Parse JSON and application/x-www-form-urlencoded PayDunya payloads."""
+    import json
+    import re
+
+    payload = request.get_json(silent=True)
+    if isinstance(payload, dict):
+        nested = payload.get("data", payload)
+        if isinstance(nested, str):
+            try:
+                nested = json.loads(nested)
+            except (TypeError, ValueError):
+                return None, payload
+        if isinstance(nested, dict):
+            return nested, payload
+        return payload, payload
+
+    form_payload = request.form.to_dict(flat=True)
+    raw_data = request.form.get("data")
+    if raw_data:
+        try:
+            nested = json.loads(raw_data)
+        except (TypeError, ValueError):
+            nested = None
+        if isinstance(nested, dict):
+            return nested, form_payload
+
+    # Flask exposes PHP-style form fields such as data[token] as flat keys.
+    nested_data = {}
+    for key, value in request.form.items():
+        if not key.startswith("data["):
+            continue
+        path = re.findall(r"\[([^\]]+)\]", key)
+        if not path:
+            continue
+        current = nested_data
+        for segment in path[:-1]:
+            current = current.setdefault(segment, {})
+        current[path[-1]] = value
+
+    if nested_data:
+        return nested_data, form_payload
+    return form_payload, form_payload
+
+
 @app.route(
     "/payment/paydunya/ipn",
     methods=["POST"]
@@ -7804,113 +9686,53 @@ def paydunya_return():
     "/payment/paydunya/callback",
     methods=["POST"]
 )
+@csrf.exempt
 def paydunya_ipn():
+    callback_data, outer_payload = _parse_paydunya_callback_data()
+    if not isinstance(callback_data, dict):
+        return {"success": False, "error": "Invalid callback payload."}, 400
 
-    data = request.get_json(
-        silent=True
+    received_hash = (
+        callback_data.get("hash")
+        or (outer_payload.get("hash") if isinstance(outer_payload, dict) else None)
     )
-
-
-    if not isinstance(
-        data,
-        dict
-    ):
-
-        data = request.form.to_dict()
-
+    from services.payments.paydunya import verify_callback_hash
+    if not verify_callback_hash(received_hash):
+        app.logger.warning("Rejected PayDunya IPN with missing or invalid callback hash.")
+        return {
+            "success": False,
+            "error": "Invalid callback signature.",
+        }, 401
 
     token = (
-
-        data.get(
-            "token"
-        )
-
-        or data.get(
-            "invoice_token"
-        )
+        callback_data.get("token")
+        or callback_data.get("invoice_token")
+        or (outer_payload.get("token") if isinstance(outer_payload, dict) else None)
+        or (outer_payload.get("invoice_token") if isinstance(outer_payload, dict) else None)
     )
-
-
-    # Some callback structures may nest
-    # the payment data.
-
+    token = str(token or "").strip()
     if not token:
+        return {"success": False, "error": "Missing payment token."}, 400
 
-        nested = data.get(
-            "data"
-        )
-
-
-        if isinstance(
-            nested,
-            dict
-        ):
-
-            token = (
-
-                nested.get(
-                    "token"
-                )
-
-                or nested.get(
-                    "invoice_token"
-                )
-            )
-
-
-    if not token:
-
-        return {
-
-            "success":
-                False,
-
-            "error":
-                "Missing payment token."
-        }, 400
-
-
-    result = process_paydunya_payment(
-        str(token).strip()
-    )
-
-
-    if not result.get(
-        "success"
-    ):
-
+    # The callback hash authenticates the notification. The actual payment
+    # state is still verified against PayDunya's invoice confirmation API.
+    result = process_paydunya_payment(token)
+    if not result.get("success"):
         app.logger.warning(
-
-            "PayDunya IPN failed: %s",
-
-            result
+            "PayDunya IPN processing failed: order_id=%s error=%s",
+            result.get("order_id"),
+            result.get("error", "Payment processing failed."),
         )
-
         return {
-
-            "success":
-                False,
-
-            "error":
-                result.get(
-                    "error",
-                    "Payment processing failed."
-                )
+            "success": False,
+            "error": result.get("error", "Payment processing failed."),
         }, 400
-
 
     return {
         "success": True,
-        "paid": result.get(
-            "paid",
-            False
-        ),
-        "status": result.get(
-            "status"
-        ),
-        "order_id": result.get(
-            "order_id"
-        )
+        "paid": result.get("paid", False),
+        "status": result.get("status"),
+        "order_id": result.get("order_id"),
     }, 200
 
 
@@ -8038,14 +9860,14 @@ def paydunya_payment_status(
 # ============================================================
 
 @app.route(
-    "/logout"
+    "/logout",
+    methods=["POST"],
 )
 def logout():
 
-    session.pop(
-        "user_id",
-        None
-    )
+    # Clear the complete signed session, not only the authentication key.
+    # This removes stale demo/business context and any future auth state too.
+    session.clear()
 
     return redirect(
         "/login"
@@ -8070,6 +9892,17 @@ def about():
 # ERROR HANDLERS
 # ============================================================
 
+@app.errorhandler(CSRFError)
+def handle_csrf_error(error):
+    if request.path.startswith("/api/"):
+        return {
+            "success": False,
+            "error": "CSRF token missing or invalid. Reload the page and retry.",
+            "request_id": getattr(g, "request_id", None),
+        }, 400
+    return "Your form session expired. Reload the page and try again.", 400
+
+
 @app.errorhandler(404)
 def page_not_found(error):
 
@@ -8080,7 +9913,12 @@ def page_not_found(error):
 
 @app.errorhandler(500)
 def server_error(error):
-
+    request_id = getattr(g, "request_id", "unknown")
+    app.logger.error(
+        "Unhandled request error (request_id=%s): %s",
+        request_id,
+        type(error).__name__,
+    )
     return render_template(
         "500.html"
     ), 500
@@ -8093,9 +9931,30 @@ def server_error(error):
 @app.context_processor
 def inject_globals():
 
+    business_id = None
+    view_args = request.view_args or {}
+
+    if view_args.get("business_id") is not None:
+        business_id = view_args["business_id"]
+    elif view_args.get("menu_id") is not None:
+        menu = db.session.get(Menu, view_args["menu_id"])
+        business_id = menu.business_id if menu else None
+    else:
+        business_id = session.get("demo_business_id")
+
+    try:
+        currency = (
+            get_business_currency_symbol(business_id)
+            if business_id is not None
+            else "FCFA"
+        )
+    except Exception:
+        app.logger.exception("Could not resolve request tenant currency.")
+        currency = "FCFA"
+
     return {
         "app_name": "Botify AI",
-        "currency": "FCFA",
+        "currency": currency,
         "payment_paid": PAYMENT_PAID,
         "payment_unpaid": PAYMENT_UNPAID
     }

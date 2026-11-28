@@ -111,6 +111,7 @@ AI Order Creator • {{ business.name }}
                         </p>
 
                         <form method="POST">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                             <input
                                 type="hidden"
@@ -241,21 +242,34 @@ AI Order Creator • {{ business.name }}
                                             {{ item["quantity"] }}
                                             ×
                                             {{ "{:,.0f}".format(item["price"]) }}
-                                            FCFA
+                                            {{ result.get("currency", currency) }}
                                         </div>
+                                        {% for modifier in item.get("modifiers", []) %}
+                                        <div class="ai-order-item-meta">+ {{ modifier.get("name") }} × {{ modifier.get("quantity", 1) }} ({{ "{:,.0f}".format(modifier.get("price", 0)) }} {{ result.get("currency", currency) }})</div>
+                                        {% endfor %}
+                                        {% if item.get("special_instructions") %}
+                                        <div class="ai-order-item-meta">Note: {{ item.get("special_instructions") }}</div>
+                                        {% endif %}
 
                                     </div>
 
                                     <div class="ai-order-item-price">
 
                                         {{ "{:,.0f}".format(item["subtotal"]) }}
-                                        FCFA
+                                        {{ result.get("currency", currency) }}
 
                                     </div>
 
                                 </div>
 
                                 {% endfor %}
+
+                                {% if result.get("tax_enabled") and result.get("tax_amount") %}
+                                <div class="ai-order-tax">
+                                    <span>{% if result.get("tax_inclusive") %}Tax included{% else %}Tax{% endif %} ({{ result.get("tax_rate") }}%)</span>
+                                    <strong>{% if result.get("currency_code") in ["XOF", "XAF"] %}{{ "{:,.0f}".format(result.get("tax_amount", 0)) }}{% else %}{{ "{:,.2f}".format(result.get("tax_amount", 0)) }}{% endif %} {{ result.get("currency", currency) }}</strong>
+                                </div>
+                                {% endif %}
 
                                 <div class="ai-order-total">
 
@@ -265,7 +279,7 @@ AI Order Creator • {{ business.name }}
 
                                     <strong>
                                         {{ "{:,.0f}".format(result["total"]) }}
-                                        FCFA
+                                        {{ result.get("currency", currency) }}
                                     </strong>
 
                                 </div>
@@ -361,21 +375,34 @@ AI Order Creator • {{ business.name }}
                                             {{ item["quantity"] }}
                                             ×
                                             {{ "{:,.0f}".format(item["price"]) }}
-                                            FCFA
+                                            {{ result.get("currency", currency) }}
                                         </div>
+                                        {% for modifier in item.get("modifiers", []) %}
+                                        <div class="ai-order-item-meta">+ {{ modifier.get("name") }} × {{ modifier.get("quantity", 1) }} ({{ "{:,.0f}".format(modifier.get("price", 0)) }} {{ result.get("currency", currency) }})</div>
+                                        {% endfor %}
+                                        {% if item.get("special_instructions") %}
+                                        <div class="ai-order-item-meta">Note: {{ item.get("special_instructions") }}</div>
+                                        {% endif %}
 
                                     </div>
 
                                     <div class="ai-order-item-price">
 
                                         {{ "{:,.0f}".format(item["subtotal"]) }}
-                                        FCFA
+                                        {{ result.get("currency", currency) }}
 
                                     </div>
 
                                 </div>
 
                                 {% endfor %}
+
+                                {% if result.get("tax_enabled") and result.get("tax_amount") %}
+                                <div class="ai-order-tax">
+                                    <span>{% if result.get("tax_inclusive") %}Tax included{% else %}Tax{% endif %} ({{ result.get("tax_rate") }}%)</span>
+                                    <strong>{% if result.get("currency_code") in ["XOF", "XAF"] %}{{ "{:,.0f}".format(result.get("tax_amount", 0)) }}{% else %}{{ "{:,.2f}".format(result.get("tax_amount", 0)) }}{% endif %} {{ result.get("currency", currency) }}</strong>
+                                </div>
+                                {% endif %}
 
                                 <div class="ai-order-total">
 
@@ -385,7 +412,7 @@ AI Order Creator • {{ business.name }}
 
                                     <strong>
                                         {{ "{:,.0f}".format(result["total"]) }}
-                                        FCFA
+                                        {{ result.get("currency", currency) }}
                                     </strong>
 
                                 </div>
@@ -402,6 +429,7 @@ AI Order Creator • {{ business.name }}
                                 </p>
 
                                 <form method="POST">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                                     <input
                                         type="hidden"

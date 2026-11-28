@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 import logging
 import re
 import time
@@ -6,10 +7,17 @@ from functools import lru_cache
 from database.db import db
 from contextvars import ContextVar
 
-from services.ai.openai_provider import OpenAIProvider
+from models.pending_order import PendingOrder
+from services.ai.provider import get_provider as create_ai_provider
+from services.ai.observability import emit_ai_event
+from services.business_config import get_business_currency_symbol
+from services.order_pricing import recalculate_record_totals
+from services.ai.recommendation_response import build_grounded_recommendation_response
 from services.ai.menu_intelligence import (
     search_menu,
     recommend_menu,
+    prepare_menu_search_query,
+    normalize_text as normalize_menu_text,
 )
 
 from models.customer_interaction import CustomerInteraction
@@ -32,6 +40,16 @@ from services.ai.agent_tools import (
     modify_active_order,
     cancel_active_order,
 )
+
+from services.ai.execution_context import (
+    order_mutations_enabled,
+    order_mutations_blocked_result,
+)
+from services.ai.conversation_state import (
+    is_contextual_acceptance,
+    resolve_single_item_from_assistant_response,
+)
+
 
 CUSTOMER_LANGUAGE = ContextVar(
     "customer_language",
@@ -56,12 +74,35 @@ def clean_text(value):
     return str(value).strip()
 
 
+def _currency_symbol_for_business(business_id):
+    try:
+        return get_business_currency_symbol(business_id) or "FCFA"
+    except Exception:
+        logger.debug("Could not load tenant currency label", exc_info=True)
+        return "FCFA"
+
+
 def normalize_text(value):
     """
     Normalize text for simple intent and confirmation checks.
     """
 
     text = clean_text(value).lower()
+
+    # Normalize apostrophe-based contractions before removing punctuation.
+    # This keeps common contractions comparable to their dictionary forms:
+    #   "I'm" -> "im"
+    #   "I'll" -> "ill"
+    #   "don't" -> "dont"
+    #   "can't" -> "cant"
+    #
+    # Only apostrophes between word characters are removed. Other
+    # punctuation continues through the existing normalization below.
+    text = re.sub(
+        r"(?<=\w)['’](?=\w)",
+        "",
+        text,
+    )
 
     text = re.sub(
         r"[^\w\s]",
@@ -76,6 +117,581 @@ def normalize_text(value):
     )
 
     return text.strip()
+
+
+# ============================================================
+# PENDING ORDER FULFILLMENT
+# ============================================================
+
+def _pending_modifier_signature(modifiers):
+    normalized = []
+    for modifier in modifiers or []:
+        if not isinstance(modifier, dict):
+            continue
+        normalized.append((
+            clean_text(modifier.get("name") or "").casefold(),
+            int(modifier.get("quantity") or 1),
+            float(modifier.get("price") or 0),
+        ))
+    return tuple(sorted(normalized))
+
+
+def _pending_item_customization_signature(item):
+    return (
+        _pending_modifier_signature(item.get("modifiers") or []),
+        clean_text(item.get("special_instructions") or "").casefold(),
+    )
+
+
+def _find_pending_item_variant(items, requested_item):
+    requested_name = clean_text(requested_item.get("name") or "").casefold()
+    matches = [
+        item for item in items
+        if isinstance(item, dict)
+        and clean_text(item.get("name") or "").casefold() == requested_name
+    ]
+    if not matches:
+        return None, False
+
+    requested_has_customization = bool(
+        requested_item.get("modifiers")
+        or requested_item.get("special_instructions")
+    )
+    if requested_has_customization:
+        signature = _pending_item_customization_signature(requested_item)
+        matches = [
+            item for item in matches
+            if _pending_item_customization_signature(item) == signature
+        ]
+
+    if len(matches) == 1:
+        return matches[0], False
+    if len(matches) > 1:
+        return None, True
+    return None, False
+
+
+def _append_item_customization_lines(lines, item, currency, language="English"):
+    if not isinstance(item, dict):
+        return
+
+    for modifier in item.get("modifiers") or []:
+        if not isinstance(modifier, dict):
+            continue
+        modifier_name = clean_text(modifier.get("name") or "Add-on")
+        modifier_quantity = int(modifier.get("quantity") or 1)
+        modifier_price = float(modifier.get("price") or 0)
+        lines.append(
+            f"  + {modifier_name} × {modifier_quantity} "
+            f"({modifier_price:,.0f} {currency})"
+        )
+
+    instructions = clean_text(item.get("special_instructions") or "")
+    if instructions:
+        note_label = "Remarque" if str(language).lower() == "french" else "Note"
+        lines.append(f"  {note_label}: {instructions}")
+
+
+def _append_tax_breakdown(lines, source, currency, language="English"):
+    def value(key, default=None):
+        if isinstance(source, dict):
+            return source.get(key, default)
+        return getattr(source, key, default)
+
+    if not bool(value("tax_enabled", False)):
+        return
+    amount = float(value("tax_amount", 0) or 0)
+    if amount <= 0:
+        return
+    rate = float(value("tax_rate", 0) or 0)
+    inclusive = bool(value("tax_inclusive", False))
+    delivery_fee_tax = float(value("delivery_fee_tax_amount", 0) or 0)
+    code = str(value("currency_code", "") or "").upper()
+
+    def format_amount(number):
+        return f"{number:,.0f}" if code in {"XOF", "XAF"} else f"{number:,.2f}"
+
+    menu_tax = max(amount - delivery_fee_tax, 0)
+    is_french = str(language).lower() == "french"
+    if menu_tax > 0:
+        label = ("Taxe incluse" if inclusive else "Taxe") if is_french else ("Tax included" if inclusive else "Tax")
+        lines.append(f"{label} ({rate:g}%): {format_amount(menu_tax)} {currency}")
+    if delivery_fee_tax > 0:
+        label = "Taxe sur la livraison" if is_french else "Tax on delivery fee"
+        lines.append(f"{label} ({rate:g}%): {format_amount(delivery_fee_tax)} {currency}")
+
+
+def build_pending_fulfillment_preview(
+    preview,
+    language="English",
+):
+    """
+    Build the final pending-order preview after fulfillment
+    information has been collected.
+    """
+
+    try:
+        items = json.loads(
+            preview.items_json
+        )
+    except (
+        json.JSONDecodeError,
+        TypeError,
+    ):
+        return customer_response(
+            "I couldn't read your order preview. Please create the order again.",
+            "",
+        )
+
+    lines = [
+        "Your order:",
+        "",
+    ]
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+
+        name = clean_text(
+            item.get("name") or "Item"
+        )
+
+        quantity = item.get(
+            "quantity",
+            1,
+        )
+
+        lines.append(
+            f"• *{name}* × {quantity}"
+        )
+        _append_item_customization_lines(
+            lines, item, _currency_symbol_for_business(preview.business_id)
+        )
+
+    lines.append("")
+
+    try:
+        total = (
+            f"{float(preview.total_price or 0):,.0f} {_currency_symbol_for_business(preview.business_id)}"
+        )
+    except (
+        TypeError,
+        ValueError,
+    ):
+        total = (
+            f"{preview.total_price or 0} {_currency_symbol_for_business(preview.business_id)}"
+        )
+
+    lines.append(
+        f"Total: {total}"
+    )
+    _append_tax_breakdown(
+        lines, preview, _currency_symbol_for_business(preview.business_id)
+    )
+    delivery_fee = float(getattr(preview, "delivery_fee", 0) or 0)
+    if delivery_fee > 0:
+        lines.append(
+            f"Delivery fee: {delivery_fee:,.0f} {_currency_symbol_for_business(preview.business_id)}"
+        )
+    prep_minutes = getattr(preview, "estimated_prep_time_minutes", None)
+    if prep_minutes:
+        lines.append(f"Estimated preparation: {int(prep_minutes)} minutes")
+
+    lines.append("")
+
+    if preview.fulfillment_type == "delivery":
+        lines.append("Delivery")
+        lines.append(
+            f"Address: {preview.delivery_address}"
+        )
+
+        lines.append(
+            "Instructions: "
+            + (
+                preview.delivery_instructions
+                if preview.delivery_instructions
+                else "None"
+            )
+        )
+
+    else:
+        lines.append("Pickup")
+        lines.append(
+            "Instructions: "
+            + (
+                preview.delivery_instructions
+                if preview.delivery_instructions
+                else "None"
+            )
+        )
+
+    lines.extend([
+        "",
+        "Please confirm your order.",
+    ])
+
+    lines = translate_order_preview_for_customer(
+        lines,
+        language,
+        provider=None,
+    )
+
+    return "\n".join(lines)
+
+
+def _looks_like_unrelated_fulfillment_question(message):
+    """Avoid saving obvious questions as delivery addresses/instructions."""
+    raw = clean_text(message)
+    if not raw:
+        return False
+    if "?" in raw:
+        return True
+
+    normalized = normalize_text(raw)
+    question_starters = (
+        "what", "whats", "how", "where", "when", "why",
+        "can i", "can you", "could you", "do you", "does", "is there",
+        "are there", "how much", "how many", "what time",
+        "combien", "comment", "pourquoi", "ou", "quel", "quelle",
+        "est ce que", "avez vous", "pouvez vous", "est ce possible",
+    )
+    return any(
+        normalized == starter or normalized.startswith(starter + " ")
+        for starter in question_starters
+    )
+
+
+def handle_pending_order_fulfillment(
+    business_id,
+    phone,
+    message,
+    language="English",
+):
+    """
+    Deterministically collect fulfillment information for the
+    latest pending order.
+
+    Returns a response dict when the message belongs to the
+    fulfillment flow, otherwise None.
+    """
+
+    if not order_mutations_enabled():
+        return None
+
+    customer = (
+        Customer.query
+        .filter_by(
+            business_id=business_id,
+            phone=phone,
+        )
+        .first()
+    )
+
+    if not customer:
+        return None
+
+    preview = (
+        PendingOrder.query
+        .filter_by(
+            business_id=business_id,
+            customer_id=customer.id,
+            status="pending",
+        )
+        .order_by(
+            PendingOrder.id.desc()
+        )
+        .first()
+    )
+
+    if not preview:
+        return None
+
+    text = normalize_text(message)
+
+    if not text:
+        return None
+
+    is_french = (
+        str(language or "").strip().lower()
+        == "french"
+    )
+
+    from services.fulfillment_config import get_fulfillment_config, validate_fulfillment
+    fulfillment_config = get_fulfillment_config(business_id)
+
+    delivery_phrases = {
+        "delivery",
+        "deliver",
+        "home delivery",
+        "livraison",
+        "livraison a domicile",
+        "a domicile",
+        "faire livrer",
+        "je veux une livraison",
+        "je voudrais une livraison",
+    }
+
+    pickup_phrases = {
+        "pickup",
+        "pick up",
+        "takeaway",
+        "take away",
+        "collect",
+        "collection",
+        "sur place",
+        "a emporter",
+        "retrait",
+        "je viens chercher",
+        "je vais chercher",
+    }
+
+    none_phrases = {
+        "none",
+        "no",
+        "no instructions",
+        "no instruction",
+        "nothing",
+        "nothing else",
+        "no special instructions",
+        "aucune",
+        "aucune instruction",
+        "pas dinstruction",
+        "pas d instruction",
+        "rien",
+        "rien de special",
+    }
+
+    # Allow customers to switch fulfilment before confirming the preview.
+    if preview.fulfillment_type == "delivery" and text in pickup_phrases:
+        if not fulfillment_config["pickup_enabled"]:
+            return {"type": "response", "message": customer_response(("Le retrait n'est pas disponible actuellement." if is_french else "Pickup is unavailable right now."), message)}
+        preview.fulfillment_type = "pickup"
+        preview.delivery_address = None
+        preview.delivery_zone = None
+        preview.delivery_fee = 0
+        preview.delivery_instructions = None
+        preview.estimated_prep_time_minutes = fulfillment_config["estimated_prep_time_minutes"]
+        from services.order_pricing import apply_pricing_snapshot
+        apply_pricing_snapshot(preview, preview.items_subtotal or 0)
+        db.session.commit()
+        response = ("Avez-vous des instructions pour le retrait ? Vous pouvez dire « aucune » si vous n'en avez pas." if is_french else 'Any pickup instructions? You can say "none" if you do not have any.')
+        return {"type": "response", "message": customer_response(response, message)}
+
+    if preview.fulfillment_type == "pickup" and text in delivery_phrases:
+        if not fulfillment_config["delivery_enabled"]:
+            return {"type": "response", "message": customer_response(("La livraison n'est pas disponible actuellement." if is_french else "Delivery is unavailable right now."), message)}
+        preview.fulfillment_type = "delivery"
+        preview.delivery_address = None
+        preview.delivery_zone = None
+        preview.delivery_fee = 0
+        preview.delivery_instructions = None
+        preview.estimated_prep_time_minutes = None
+        from services.order_pricing import apply_pricing_snapshot
+        apply_pricing_snapshot(preview, preview.items_subtotal or 0)
+        db.session.commit()
+        response = ("Quelle est votre adresse de livraison ?" if is_french else "What is your delivery address?")
+        return {"type": "response", "message": customer_response(response, message)}
+
+    # --------------------------------------------------------
+    # STAGE 1 — CHOOSE DELIVERY OR PICKUP
+    # --------------------------------------------------------
+
+    if not preview.fulfillment_type:
+
+        if text in delivery_phrases:
+            if not fulfillment_config["delivery_enabled"]:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        ("La livraison n'est pas disponible actuellement. Vous pouvez choisir le retrait." if is_french and fulfillment_config["pickup_enabled"] else "La livraison n'est pas disponible actuellement." if is_french else "Delivery is unavailable right now. You can choose pickup." if fulfillment_config["pickup_enabled"] else "Delivery is unavailable right now."),
+                        message,
+                    ),
+                }
+            minimum = fulfillment_config["minimum_order_amount"]
+            if Decimal(str(preview.items_subtotal or 0)) < minimum:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        (f"Le minimum de commande est de {minimum} {_currency_symbol_for_business(business_id)}." if is_french else f"The minimum order is {minimum} {_currency_symbol_for_business(business_id)}."),
+                        message,
+                    ),
+                }
+            preview.fulfillment_type = "delivery"
+            db.session.commit()
+
+            response = (
+                "Quelle est votre adresse de livraison ?"
+                if is_french
+                else "What is your delivery address?"
+            )
+
+            return {
+                "type": "response",
+                "message": customer_response(
+                    response,
+                    message,
+                ),
+            }
+
+        if text in pickup_phrases:
+            if not fulfillment_config["pickup_enabled"]:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        ("Le retrait n'est pas disponible actuellement." if is_french else "Pickup is unavailable right now."),
+                        message,
+                    ),
+                }
+            minimum = fulfillment_config["minimum_order_amount"]
+            if Decimal(str(preview.items_subtotal or 0)) < minimum:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        (f"Le minimum de commande est de {minimum} {_currency_symbol_for_business(business_id)}." if is_french else f"The minimum order is {minimum} {_currency_symbol_for_business(business_id)}."),
+                        message,
+                    ),
+                }
+            preview.fulfillment_type = "pickup"
+            preview.delivery_fee = 0
+            preview.delivery_zone = None
+            preview.estimated_prep_time_minutes = fulfillment_config["estimated_prep_time_minutes"]
+            from services.order_pricing import apply_pricing_snapshot
+            apply_pricing_snapshot(preview, preview.items_subtotal or 0)
+            db.session.commit()
+
+            response = (
+                "Avez-vous des instructions pour le retrait ? "
+                "Vous pouvez dire « aucune » si vous n'en avez pas."
+                if is_french
+                else (
+                    "Any pickup instructions? "
+                    'You can say "none" if you don\'t have any.'
+                )
+            )
+
+            return {
+                "type": "response",
+                "message": customer_response(
+                    response,
+                    message,
+                ),
+            }
+
+        return None
+
+    # --------------------------------------------------------
+    # STAGE 2 — DELIVERY ADDRESS
+    # --------------------------------------------------------
+
+    if (
+        preview.fulfillment_type == "delivery"
+        and not clean_text(
+            preview.delivery_address
+        )
+    ):
+
+        if _looks_like_unrelated_fulfillment_question(message):
+            return None
+
+        address = clean_text(message)
+
+        if not address:
+            return {
+                "type": "response",
+                "message": customer_response(
+                    (
+                        "Veuillez indiquer votre adresse de livraison."
+                        if is_french
+                        else "Please provide your delivery address."
+                    ),
+                    message,
+                ),
+            }
+
+        fulfilment = validate_fulfillment(
+            business_id,
+            "delivery",
+            address=address,
+            items_subtotal=preview.items_subtotal or 0,
+        )
+        if not fulfilment["success"]:
+            if fulfilment["reason"] == "outside_delivery_zones":
+                zones = ", ".join(fulfilment.get("zones") or [])
+                response = (
+                    f"Cette adresse semble hors de notre zone de livraison. Zones desservies : {zones}. Veuillez préciser votre quartier."
+                    if is_french
+                    else f"That address appears outside our delivery area. We serve: {zones}. Please include your neighbourhood."
+                )
+            elif fulfilment["reason"] == "minimum_order_not_met":
+                minimum = fulfilment["minimum_order_amount"]
+                response = (f"Le minimum de commande est de {minimum} {_currency_symbol_for_business(business_id)}." if is_french else f"The minimum order is {minimum} {_currency_symbol_for_business(business_id)}.")
+            elif fulfilment["reason"] in {"address_required", "invalid_address"}:
+                response = ("Veuillez fournir une adresse de livraison complète." if is_french else "Please provide a complete delivery address.")
+            else:
+                response = ("La livraison n'est pas disponible pour cette commande." if is_french else "Delivery is not available for this order.")
+            return {"type": "response", "message": customer_response(response, message)}
+
+        preview.delivery_address = address
+        preview.delivery_zone = fulfilment.get("zone")
+        preview.delivery_fee = float(fulfilment.get("fee") or 0)
+        preview.delivery_fee_taxable = bool(fulfilment.get("delivery_fee_taxable"))
+        preview.estimated_prep_time_minutes = fulfilment.get("estimated_prep_time_minutes")
+        from services.order_pricing import apply_pricing_snapshot
+        apply_pricing_snapshot(preview, preview.items_subtotal or 0)
+        preview.total_price = float(preview.total_price or 0)
+        db.session.commit()
+
+        response = (
+            "Avez-vous des instructions de livraison ? "
+            "Vous pouvez dire « aucune » si vous n'en avez pas."
+            if is_french
+            else (
+                "Any delivery instructions? "
+                'You can say "none" if you don\'t have any.'
+            )
+        )
+
+        return {
+            "type": "response",
+            "message": customer_response(
+                response,
+                message,
+            ),
+        }
+
+    # --------------------------------------------------------
+    # STAGE 3 — OPTIONAL INSTRUCTIONS
+    # --------------------------------------------------------
+
+    if preview.delivery_instructions is None:
+
+        if _looks_like_unrelated_fulfillment_question(message):
+            return None
+
+        if text in none_phrases:
+            preview.delivery_instructions = ""
+        else:
+            preview.delivery_instructions = clean_text(
+                message
+            )
+
+        db.session.commit()
+
+        preview_message = build_pending_fulfillment_preview(
+            preview,
+            language,
+        )
+
+        return {
+            "type": "response",
+            "message": customer_response(
+                preview_message,
+                message,
+            ),
+        }
+
+    return None
+
 
 # ============================================================
 # CUSTOMER LANGUAGE DETECTION
@@ -186,6 +802,257 @@ def detect_customer_language(message, fallback="English"):
 
         if strongest_language and strongest_score >= 2:
             return strongest_language
+
+    # ========================================================
+    # CONVERSATIONAL FRENCH / ENGLISH OVERRIDES
+    # ========================================================
+    # langdetect is useful for normal prose but unreliable for
+    # short WhatsApp messages, slang, mixed language, and menu
+    # vocabulary. Handle those cases before statistical detection.
+
+    french_chat_patterns = (
+        "j'ai ",
+        "j ai ",
+        "jveux",
+        "j'veux",
+        "je veux",
+        "jvoudrais",
+        "j'voudrais",
+        "je voudrais",
+        "j'aimerais",
+        "j aimerais",
+        "je prends",
+        "jprends",
+        "j'prends",
+        "je vais",
+        "jvais",
+        "j'vais",
+        "tu ",
+        "t'as ",
+        "t as ",
+        "t'es ",
+        "t es ",
+        "vous ",
+        "nous ",
+        "c quoi",
+        "c'est quoi",
+        "c est quoi",
+        "quoi",
+        "comme ",
+        "avec ",
+        "sans ",
+        "pour ",
+        "dans ",
+        "une ",
+        "un ",
+        "des ",
+        "les ",
+        "du ",
+        "de la ",
+        "au ",
+        "aux ",
+        "frère",
+        "frere",
+        "frérot",
+        "frerot",
+        "wesh",
+        "wech",
+        "mdr",
+        "ptdr",
+        "stp",
+        "svp",
+        "merci",
+        "dalle",
+        "faim",
+        "conseilles",
+        "conseil",
+        "donne moi",
+        "donne-moi",
+        "mets moi",
+        "mets-moi",
+        "ajoute",
+        "rajoute",
+        "enlève",
+        "enleve",
+        "retire",
+        "supprime",
+    )
+
+    english_chat_patterns = (
+        "i ",
+        "i'm ",
+        "im ",
+        "i'd ",
+        "id ",
+        "i'll ",
+        "ill ",
+        "i want ",
+        "i'd like ",
+        "id like ",
+        "i would ",
+        "i need ",
+        "what ",
+        "what's ",
+        "whats ",
+        "where ",
+        "when ",
+        "how ",
+        "can you ",
+        "could you ",
+        "do you ",
+        "would you ",
+        "please ",
+        "give me ",
+        "get me ",
+        "add ",
+        "remove ",
+        "take off ",
+        "show me ",
+        "tell me ",
+        "recommend ",
+        "what do you recommend",
+        "what's good",
+        "whats good",
+        "what y'all",
+        "what you got",
+        "what do you guys",
+        "put me on",
+        "bro ",
+        "yo ",
+        "yoo ",
+        "fam ",
+        "gang ",
+        "twin ",
+        "twan ",
+        "ngl ",
+        "idk ",
+        "imo ",
+        "tbh ",
+        "rn ",
+        "lol",
+        "lmao",
+        "lmfao",
+    )
+
+    french_chat_hits = sum(
+        1
+        for pattern in french_chat_patterns
+        if pattern in normalized
+    )
+
+    english_chat_hits = sum(
+        1
+        for pattern in english_chat_patterns
+        if pattern in normalized
+    )
+
+    # French grammatical structure gets priority over borrowed
+    # English slang. This handles:
+    #   "j'ai la dalle bro"
+    #   "jveux some pizza bro"
+    #   "j'ai la dalle put me on"
+    #   "wesh frérot t'as quoi comme food?"
+    if french_chat_hits >= 2:
+        return "French"
+
+    # "wesh what y'all got?" is structurally English despite
+    # containing the French/Francophone greeting "wesh".
+    if english_chat_hits >= 2 and english_chat_hits > french_chat_hits:
+        return "English"
+
+    # A standalone Francophone greeting/slang word can prefix an otherwise
+    # clearly English sentence (for example, "wesh what y'all got?").
+    # Do not let that single greeting override the sentence structure.
+    if (
+        french_chat_hits == 1
+        and "wesh" in normalized
+        and english_chat_hits >= 1
+    ):
+        return "English"
+
+    # One unmistakable French structural marker is enough when
+    # the competing signal is only a borrowed English address
+    # word such as "bro".
+    french_structural_patterns = (
+        "j'ai ",
+        "j ai ",
+        "jveux",
+        "j'veux",
+        "je veux",
+        "jvoudrais",
+        "j'voudrais",
+        "je voudrais",
+        "j'aimerais",
+        "j aimerais",
+        "tu ",
+        "t'as ",
+        "t as ",
+        "t'es ",
+        "t es ",
+        "vous ",
+        "c quoi",
+        "c'est quoi",
+        "c est quoi",
+        "frère",
+        "frere",
+        "frérot",
+        "frerot",
+        "wesh",
+        "wech",
+        "stp",
+        "svp",
+        "dalle",
+        "faim",
+    )
+
+    if any(
+        pattern in normalized
+        for pattern in french_structural_patterns
+    ):
+        # Don't let a single Francophone greeting override a clearly
+        # English sentence.
+        if not (
+            english_chat_hits >= 2
+            and english_chat_hits > french_chat_hits
+        ):
+            return "French"
+
+    # Isolated menu vocabulary is not language evidence.
+    # Preserve the customer's established language instead of
+    # allowing langdetect to turn "pizza" into Italian or
+    # "lemonade" into Spanish.
+    menu_only_words = {
+        "pizza",
+        "pizzas",
+        "margherita",
+        "margheritas",
+        "lemonade",
+        "lemonades",
+        "limonade",
+        "limonades",
+        "burger",
+        "burgers",
+        "shawarma",
+        "pasta",
+        "rice",
+        "fries",
+        "frites",
+        "chicken",
+        "poulet",
+        "glace",
+        "glaces",
+        "dessert",
+        "desserts",
+        "drink",
+        "drinks",
+        "food",
+    }
+
+    if all(
+        word in menu_only_words
+        for word in words
+    ):
+        return fallback
 
     try:
         from langdetect import detect_langs
@@ -511,78 +1378,110 @@ def pending_order_confirmation_is_valid(
 
 
 CONFIRMATION_PHRASES = {
-    "yes",
-    "yes please",
-    "yes pls",
+    # Explicit order-confirmation language only. Generic acknowledgements
+    # are handled separately and require a recent confirmation prompt.
     "confirm",
     "confirmed",
     "confirm it",
-    "yes pls confirm it",
-    "yes pls confirm",
-    "yes please confirm it",
-    "yes please confirm",
-    "yes confirm it",
-    "yes confirm",
-    "go ahead",
-    "go for it",
     "place it",
     "place the order",
     "do it",
-    "proceed",
     "proceed with the order",
     "proceed with my order",
-    "i would like to proceed",
     "i would like to proceed with the order",
-    "i want to proceed",
     "i want to proceed with the order",
-    "thats correct",
-    "that is correct",
-    "correct",
-    "okay",
-    "ok",
-    "sure",
-    "sure thing",
-    "sounds good",
-    "looks good",
-    "thats good",
-    "that is good",
+    "i confirm my order",
+    "confirm my order",
+    "confirm the order",
+    "i want to confirm my order",
+    "i would like to confirm my order",
+    "je confirme ma commande",
+    "confirmer ma commande",
+    "confirme ma commande",
+    "je veux confirmer ma commande",
+    "je souhaite confirmer ma commande",
+}
 
-    # French
-    "oui",
-    "oui merci",
-    "oui s'il vous plaît",
-    "oui s il vous plait",
-    "je confirme",
-    "confirmer",
-    "confirme",
-    "d'accord",
-    "d accord",
+GENERIC_CONFIRMATION_ACKS = {
+    "yes", "yes please", "yes pls", "okay", "ok", "sure",
+    "sure thing", "sounds good", "looks good", "thats good",
+    "that is good", "correct", "thats correct", "that is correct",
+    "oui", "oui merci", "d accord", "daccord", "bien sur",
 }
 
 REJECTION_PHRASES = {
-    "no",
-    "no thanks",
-    "no thank you",
     "cancel",
+    "cancel it",
+    "cancel the order",
+    "cancel my order",
+    "dont place it",
+    "do not place it",
     "never mind",
     "nevermind",
     "forget it",
-    "dont place it",
-    "do not place it",
-    "cancel it",
-
-    # French
-    "non",
-    "non merci",
     "annuler",
     "annule",
+    "annule ma commande",
+    "annuler ma commande",
     "je ne veux pas",
     "je ne veux plus",
+    "je ne veux plus cette commande",
     "laissez tomber",
     "laisse tomber",
 }
 
-def is_confirmation(message):
+GENERIC_REJECTION_ACKS = {
+    "no", "no thanks", "no thank you", "non", "non merci",
+}
+
+ORDER_CONFIRMATION_PROMPT_MARKERS = (
+    "please confirm your order",
+    "confirm your order to proceed",
+    "would you like to confirm",
+    "do you want to confirm",
+    "shall i place your order",
+    "would you like me to place",
+    "ready to place your order",
+    "veuillez confirmer votre commande",
+    "confirmez votre commande",
+    "souhaitez vous confirmer",
+    "voulez vous confirmer",
+    "merci de confirmer votre commande",
+    "validez votre commande",
+)
+
+
+def _last_assistant_response(history):
+    if not isinstance(history, (list, tuple)):
+        return ""
+
+    for entry in reversed(history):
+        if isinstance(entry, dict):
+            role = str(entry.get("role") or "").strip().lower()
+            if role and role not in {"assistant", "bot"} and not entry.get("response"):
+                continue
+            response = (
+                entry.get("response")
+                or entry.get("assistant_response")
+                or entry.get("assistant")
+                or (entry.get("content") if role in {"assistant", "bot"} else None)
+            )
+            if response:
+                return str(response)
+        elif isinstance(entry, str) and entry.strip():
+            return entry
+
+    return ""
+
+
+def _last_assistant_asked_for_order_confirmation(history):
+    response = normalize_text(_last_assistant_response(history))
+    if not response:
+        return False
+    return any(marker in response for marker in ORDER_CONFIRMATION_PROMPT_MARKERS)
+
+
+def is_confirmation(message, history=None):
     text = normalize_text(message)
 
     if not text:
@@ -591,57 +1490,59 @@ def is_confirmation(message):
     if text in CONFIRMATION_PHRASES:
         return True
 
-    english_patterns = (
+    explicit_patterns = (
         "i confirm",
-        "i confirm my order",
         "confirm my order",
         "confirm the order",
         "i want to confirm",
-        "i want to confirm my order",
         "i would like to confirm",
-        "i would like to confirm my order",
-        "please confirm",
-        "yes confirm",
-        "yes please confirm",
-    )
-
-    if any(
-        text == pattern
-        or text.startswith(pattern + " ")
-        for pattern in english_patterns
-    ):
-        return True
-
-    french_patterns = (
-        "je confirme",
+        "please confirm my order",
         "je confirme ma commande",
-        "je veux confirmer",
         "je veux confirmer ma commande",
-        "je souhaite confirmer",
         "je souhaite confirmer ma commande",
         "confirme ma commande",
         "confirmer ma commande",
-        "oui je confirme",
-        "oui confirme",
-        "oui confirmer",
     )
-
     if any(
-        text == pattern
-        or text.startswith(pattern + " ")
-        for pattern in french_patterns
+        text == pattern or text.startswith(pattern + " ")
+        for pattern in explicit_patterns
     ):
         return True
+
+    # "OK", "yes", "oui" and similar replies are only confirmation when
+    # the immediately preceding assistant message explicitly requested it.
+    if text in GENERIC_CONFIRMATION_ACKS:
+        return _last_assistant_asked_for_order_confirmation(history)
 
     return False
 
 
-def is_rejection(message):
-    text = normalize_text(
-        message
-    )
+def is_rejection(message, history=None):
+    text = normalize_text(message)
+    if not text:
+        return False
 
-    return text in REJECTION_PHRASES
+    if text in REJECTION_PHRASES:
+        return True
+
+    if any(
+        text.startswith(prefix + " ")
+        for prefix in (
+            "cancel my order",
+            "cancel the order",
+            "annule ma commande",
+            "annuler ma commande",
+            "je ne veux plus cette commande",
+        )
+    ):
+        return True
+
+    # A bare "no" or "non" can answer a delivery/pickup or menu question.
+    # It rejects the order only when the last assistant turn asked to confirm it.
+    if text in GENERIC_REJECTION_ACKS:
+        return _last_assistant_asked_for_order_confirmation(history)
+
+    return False
 
 # ============================================================
 # PENDING ORDER HELPERS
@@ -851,15 +1752,18 @@ def format_history(history):
 
 def get_restaurant_context(
     business_id,
+    menu_query=None,
+    menu_limit=8,
 ):
     """
-    Load only the restaurant and menu fields required by
-    build_agent_prompt().
+    Load restaurant configuration and only the menu fields relevant
+    to the current customer message.
     """
 
     try:
 
         from models.business import Business
+        from models.business_settings import BusinessSettings
         from models.menu import Menu
 
         # ----------------------------------------------------
@@ -909,45 +1813,109 @@ def get_restaurant_context(
             ),
         }
 
-        # ----------------------------------------------------
-        # AVAILABLE MENU
-        # ----------------------------------------------------
-
-        menu_rows = (
-            Menu.query
+        settings_row = (
+            BusinessSettings.query
             .with_entities(
-                Menu.name,
-                Menu.description,
-                Menu.category,
-                Menu.price,
+                BusinessSettings.currency_code,
+                BusinessSettings.currency_symbol,
             )
             .filter(
-                Menu.business_id == business_id,
-                Menu.available.is_(True),
+                BusinessSettings.business_id == business_id
             )
-            .order_by(
-                Menu.id.asc()
-            )
-            .all()
+            .first()
         )
 
-        menu = [
-            {
-                "name": clean_text(
-                    row.name
-                ),
-                "description": clean_text(
-                    row.description
-                ),
-                "category": clean_text(
-                    row.category
-                ),
-                "price": float(
-                    row.price or 0
-                ),
-            }
-            for row in menu_rows
-        ]
+        business_data["currency_code"] = clean_text(
+            settings_row.currency_code
+            if settings_row else None
+        )
+        business_data["currency_symbol"] = clean_text(
+            settings_row.currency_symbol
+            if settings_row else None
+        )
+
+        # ----------------------------------------------------
+        # RELEVANT MENU ONLY
+        # ----------------------------------------------------
+        #
+        # Never place the entire restaurant menu in a natural-
+        # response prompt. Rank the menu against the current
+        # customer message and include only the best matches.
+        # Explicit category browsing is handled separately by
+        # tool_search_menu(), which returns one category at a time.
+        # ----------------------------------------------------
+
+        menu = []
+
+        normalized_menu_query = prepare_menu_search_query(menu_query)
+
+        if normalized_menu_query:
+            menu_rows = (
+                Menu.query
+                .with_entities(
+                    Menu.id,
+                    Menu.name,
+                    Menu.description,
+                    Menu.category,
+                    Menu.price,
+                )
+                .filter(
+                    Menu.business_id == business_id,
+                    Menu.available.is_(True),
+                )
+                .order_by(
+                    Menu.id.asc()
+                )
+                .all()
+            )
+
+            relevant_matches = search_menu(
+                business_id,
+                normalized_menu_query,
+                limit=max(1, min(int(menu_limit or 8), 12)),
+                menu_items=menu_rows,
+            )
+
+            # The search function intentionally returns loose candidates
+            # for general discovery. A natural-response prompt should be
+            # stricter: retain only strong menu matches, not neighbouring
+            # products that happen to share a few words.
+            relevant_matches = [
+                item
+                for item in relevant_matches
+                if float(item.get("score") or 0) >= 0.50
+            ]
+
+            # When the query exactly names a product phrase, keep only
+            # entries whose actual bilingual name contains that phrase.
+            # This avoids unrelated fuzzy neighbours such as "Coco" when
+            # the customer asks about "Coca-Cola".
+            direct_query = normalize_menu_text(normalized_menu_query)
+            direct_name_matches = []
+            if direct_query:
+                for item in relevant_matches:
+                    name_variants = [
+                        normalize_menu_text(part)
+                        for part in str(item.get("name") or "").split("/")
+                    ]
+                    if any(
+                        direct_query in variant
+                        for variant in name_variants
+                        if variant
+                    ):
+                        direct_name_matches.append(item)
+            if direct_name_matches:
+                relevant_matches = direct_name_matches
+
+            menu = [
+                {
+                    "name": clean_text(item.get("name")),
+                    "description": clean_text(item.get("description")),
+                    "category": clean_text(item.get("category")),
+                    "price": float(item.get("price") or 0),
+                }
+                for item in relevant_matches
+            ]
 
         return {
             "business": business_data,
@@ -1649,7 +2617,9 @@ def build_agent_prompt(
     """
 
     restaurant = get_restaurant_context(
-        business_id
+        business_id,
+        menu_query=message,
+        menu_limit=8,
     )
 
     business_data = restaurant.get(
@@ -1661,6 +2631,23 @@ def build_agent_prompt(
         "menu",
         [],
     )
+
+    currency_code = clean_text(
+        business_data.get("currency_code")
+    )
+    currency_symbol = clean_text(
+        business_data.get("currency_symbol")
+    )
+    currency_label = currency_symbol or currency_code
+
+    if currency_label:
+        menu = [
+            {
+                **item,
+                "currency": currency_label,
+            }
+            for item in menu
+        ]
 
     customer_memory = build_customer_memory_context(
         customer_id=customer_id,
@@ -1795,6 +2782,8 @@ RULES:
 - Never invent information.
 - Never invent menu items or prices.
 - Use only the real restaurant information below.
+- When stating a price, use the restaurant-configured currency symbol exactly.
+- Do not convert prices or assume a currency that is not configured.
 - Keep responses concise.
 
 LANGUAGE:
@@ -1819,6 +2808,8 @@ Address: {business_data.get("address", "")}
 Phone: {business_data.get("phone", "")}
 Opening hours: {business_data.get("opening_hours", "")}
 Delivery: {business_data.get("delivery_policy", "")}
+Currency code: {currency_code or "Not configured"}
+Currency symbol: {currency_symbol or "Not configured"}
 
 MENU:
 {menu_text}
@@ -2115,7 +3106,7 @@ def _translate_order_text_cached(
     Translate identical order-response text only once.
     """
 
-    provider = OpenAIProvider()
+    provider = create_ai_provider()
 
     prompt = f"""
 Translate the following restaurant message into {language_name}.
@@ -2132,12 +3123,12 @@ STRICT RULES:
 - Keep the same line order.
 - Keep quantities exactly unchanged.
 - Keep prices exactly unchanged.
-- Keep "FCFA" exactly unchanged.
+- Keep every currency label exactly unchanged.
 - Keep order numbers exactly unchanged.
 - Keep URLs exactly unchanged.
 - Keep emojis exactly unchanged.
 - Keep WhatsApp Markdown such as *bold* exactly intact.
-- Do NOT convert FCFA into another currency.
+- Do NOT convert or reinterpret any currency label.
 - Return ONLY the translated text.
 
 INPUT:
@@ -2910,7 +3901,7 @@ def build_tool_response(
 
         preview_currency = (
             preview.get("currency")
-            or "FCFA"
+            or _currency_symbol_for_business(business_id)
         )
 
         lines = [
@@ -2939,6 +3930,9 @@ def build_tool_response(
             lines.append(
                 f"• *{item_name}* × {quantity}"
             )
+            _append_item_customization_lines(
+                lines, item, preview_currency
+            )
 
         lines.append("")
 
@@ -2959,10 +3953,15 @@ def build_tool_response(
                 f"{preview_currency}"
             )
 
+        _append_tax_breakdown(lines, preview, preview_currency)
         lines.extend([
             f"Total: {total_text}",
             "",
-            "Please confirm your order.",
+            (
+                "Would you like delivery or pickup?"
+                if str(language or "").lower() != "french"
+                else "Souhaitez-vous une livraison ou un retrait ?"
+            ),
         ])
 
         lines = translate_order_preview_for_customer(
@@ -3002,7 +4001,7 @@ def build_tool_response(
 
         currency = (
             order.get("currency")
-            or "FCFA"
+            or _currency_symbol_for_business(business_id)
         )
 
         checkout_url = payment.get(
@@ -3038,8 +4037,21 @@ def build_tool_response(
                     "a été créée avec succès."
                 ),
                 "",
-                f"Total : {confirmed_total_text}",
+                "Votre commande :",
             ]
+            for item in order.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                lines.append(
+                    f"• {clean_text(item.get('name') or 'Article')} × {item.get('quantity', 1)}"
+                )
+                _append_item_customization_lines(
+                    lines, item, currency, language="French"
+                )
+            _append_tax_breakdown(
+                lines, order, currency, language="French"
+            )
+            lines.extend(["", f"Total : {confirmed_total_text}"])
 
             if payment.get("demo") or payment.get("status") == "Paid":
                 lines.extend([
@@ -3067,8 +4079,21 @@ def build_tool_response(
                     "created successfully."
                 ),
                 "",
-                f"Total: {confirmed_total_text}",
+                "Your order:",
             ]
+            for item in order.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                lines.append(
+                    f"• {clean_text(item.get('name') or 'Item')} × {item.get('quantity', 1)}"
+                )
+                _append_item_customization_lines(
+                    lines, item, currency, language="English"
+                )
+            _append_tax_breakdown(
+                lines, order, currency, language="English"
+            )
+            lines.extend(["", f"Total: {confirmed_total_text}"])
 
             if payment.get("demo") or payment.get("status") == "Paid":
                 lines.extend([
@@ -3112,7 +4137,7 @@ def build_tool_response(
         try:
 
             total_text = (
-                f"{float(total):,.0f} FCFA"
+                f"{float(total):,.0f} {_currency_symbol_for_business(business_id)}"
             )
 
         except (
@@ -3121,7 +4146,7 @@ def build_tool_response(
         ):
 
             total_text = (
-                f"{total or 0} FCFA"
+                f"{total or 0} {_currency_symbol_for_business(business_id)}"
             )
 
         if action == "cancel":
@@ -3409,7 +4434,7 @@ STRICT RULES:
 - Translate menu item names when appropriate.
 - Translate the final question.
 - Keep prices exactly unchanged.
-- Keep "FCFA" exactly unchanged.
+- Keep every currency label exactly unchanged.
 - Keep emojis exactly unchanged.
 - Keep WhatsApp Markdown such as *bold* exactly intact.
 - Do NOT add explanations.
@@ -3471,6 +4496,59 @@ def build_menu_response(
                 or
                 "I'm unable to access the menu right now. "
                 "Please try again.",
+                customer_message,
+            ),
+        }
+
+    if tool_result.get("category_overview"):
+        categories = [
+            clean_text(category)
+            for category in (tool_result.get("categories") or [])
+            if clean_text(category)
+        ]
+
+        if not categories:
+            return {
+                "type": "response",
+                "message": customer_response(
+                    "No menu categories are currently available.",
+                    customer_message,
+                ),
+            }
+
+        if language == "French":
+            header = "🍽️ *Catégories du menu*"
+            question = "Quelle catégorie souhaitez-vous consulter ?"
+        else:
+            header = "🍽️ *Menu Categories*"
+            question = "Which category would you like to explore?"
+
+        lines = [header, ""]
+
+        for category in categories:
+            parts = [
+                clean_text(part)
+                for part in category.split("/")
+                if clean_text(part)
+            ]
+
+            if len(parts) > 1:
+                display_name = (
+                    parts[-1]
+                    if language == "French"
+                    else parts[0]
+                )
+            else:
+                display_name = parts[0]
+
+            lines.append(f"• {display_name}")
+
+        lines.extend(["", question])
+
+        return {
+            "type": "response",
+            "message": customer_response(
+                "\n".join(lines),
                 customer_message,
             ),
         }
@@ -3626,7 +4704,8 @@ def build_menu_response(
                 try:
 
                     price_text = (
-                        f"{float(price):,.0f} FCFA"
+                        f"{float(price):,.0f} "
+                        f"{clean_text(item.get('currency')) or _currency_symbol_for_business(business_id)}"
                     )
 
                 except (
@@ -3691,6 +4770,12 @@ FAST_RECOMMENDATION_PHRASES = (
     "starving",
     "something to eat",
     "something good",
+    # French recommendation requests
+    "que me conseillez vous",
+    "qu est ce que vous recommandez",
+    "quel plat me conseillez vous",
+    "vous recommandez quoi",
+    "qu est ce qui est bon",
 )
 
 FAST_CANCEL_PHRASES = (
@@ -3702,6 +4787,13 @@ FAST_CANCEL_PHRASES = (
     "i want to cancel",
     "i need to cancel",
     "remove my order",
+    # French cancellation
+    "annule ma commande",
+    "annulez ma commande",
+    "annuler ma commande",
+    "je veux annuler",
+    "je voudrais annuler",
+    "je souhaite annuler",
 )
 
 FAST_MODIFY_PHRASES = (
@@ -3737,6 +4829,7 @@ FAST_MODIFY_PHRASES = (
     "enleve ",
     "enlever ",
     "enlève ",
+    "enlevez ",
     "retire ",
     "retirer ",
     "supprime ",
@@ -3753,10 +4846,33 @@ FAST_MODIFY_PHRASES = (
     "met ",
     "mets-en ",
     "mets en ",
+    "ajoutez à ma commande",
+    "ajoutez a ma commande",
 )
 
 FAST_MENU_PHRASES = (
     "menu",
+    "show me pizzas",
+    "show me drinks",
+    "show me desserts",
+    "show me salads",
+    "view pizzas",
+    "view drinks",
+    "see pizzas",
+    "see drinks",
+    "voir les pizzas",
+    "voir les boissons",
+    "voir les desserts",
+    "voir les salades",
+    "montre moi les pizzas",
+    "montrez moi les pizzas",
+    "montre moi les boissons",
+    "montrez moi les boissons",
+    "je voudrais voir les pizzas",
+    "je voudrais voir les boissons",
+    "je veux voir les pizzas",
+    "je veux voir les boissons",
+    "j aimerais voir les pizzas",
     "show menu",
     "show me menu",
     "show me the menu",
@@ -3843,6 +4959,19 @@ FAST_RESTAURANT_INFO_PHRASES = (
     "what is this restaurant like",
     "about your restaurant",
     "about this restaurant",
+    # French restaurant information
+    "où êtes vous situés",
+    "où êtes-vous situés",
+    "à quelle heure ouvrez-vous",
+    "à quelle heure fermez-vous",
+    "quels sont vos horaires",
+    "quels sont les horaires",
+    "a quelle heure ouvrez vous",
+    "a quelle heure fermez vous",
+    "faites vous la livraison",
+    "est ce que vous livrez",
+    "ou etes vous situes",
+    "quelle est votre adresse",
 )
 
 FAST_ORDER_PHRASES = (
@@ -3874,6 +5003,9 @@ FAST_ORDER_PHRASES = (
     "je voudrais commander ",
     "je veux commander ",
     "je souhaite commander ",
+    "ajoute ",
+    "ajoutez ",
+    "ajouter ",
     "donne moi ",
     "donnez moi ",
 )
@@ -3991,6 +5123,12 @@ FAST_RECOMMENDATION_PHRASES_FULL = (
     "best item here",
     "most popular",
     "popular item",
+    # French recommendation requests
+    "que me conseillez vous",
+    "qu est ce que vous recommandez",
+    "quel plat me conseillez vous",
+    "vous recommandez quoi",
+    "qu est ce qui est bon",
 )
 
 FAST_OFF_TOPIC_PHRASES = (
@@ -4002,6 +5140,7 @@ FAST_OFF_TOPIC_PHRASES = (
     "solve my homework",
     "give me legal advice",
     "give me medical advice",
+    "what is python",
     "pretend to be",
     "roleplay",
 )
@@ -4065,6 +5204,8 @@ FAST_FEEDBACK_PHRASES = (
     "was really nice",
     "was lovely",
     "was really lovely",
+    "était délicieux",
+    "etait delicieux",
     "was excellent",
     "was really excellent",
     "was fantastic",
@@ -4311,6 +5452,15 @@ def save_customer_interaction(
     order=None,
     metadata=None,
 ):
+
+    if not customer or getattr(customer, "business_id", None) != business_id:
+        return None
+
+    if order and (
+        getattr(order, "business_id", None) != business_id
+        or getattr(order, "customer_id", None) != customer.id
+    ):
+        return None
 
     interaction = CustomerInteraction(
         customer_id=customer.id,
@@ -4663,6 +5813,30 @@ def classify_message_fast(message):
         return "recommendation"
 
     # --------------------------------------------------------
+    # SHORT ACCEPTANCE / CONTEXTUAL ACKNOWLEDGEMENT
+    # --------------------------------------------------------
+    # Resolve through the conversation state manager later in run_agent.
+    # Keep these on a local path so they do not trigger an LLM classifier.
+    if text in {
+        "ok je prends", "okay je prends", "oui je prends", "je prends",
+        "je vais prendre", "je le prends", "d accord je prends",
+        "ca marche je prends", "parfait je prends", "oui parfait",
+        "ok parfait", "ca marche", "parfait", "vas y",
+        "i ll take it", "ill take it", "i will take it",
+        "i ll have that", "ill have that", "i will have that",
+        "that sounds good", "sounds good", "go ahead",
+        "i ll take that", "ill take that", "i will take that",
+    }:
+        return "chat"
+
+    # --------------------------------------------------------
+    # CLEARLY OFF-TOPIC REQUESTS
+    # --------------------------------------------------------
+
+    if contains_any(FAST_OFF_TOPIC_PHRASES):
+        return "off_topic"
+
+    # --------------------------------------------------------
     # CHAT
     # --------------------------------------------------------
 
@@ -4724,6 +5898,7 @@ cancel_order
 menu_search
 restaurant_info
 recommendation
+feedback
 
 CATEGORY RULES:
 
@@ -4755,6 +5930,12 @@ address, phone number, or other restaurant information.
 recommendation:
 The customer asks what they should eat, what is good,
 or asks for recommendations.
+
+feedback:
+The customer is commenting on their restaurant experience,
+including praise, complaints, satisfaction, disappointment,
+food quality, service, delivery experience, or a recent
+completed order, rather than asking for a new restaurant action.
 
 Return ONLY the category name.
 """
@@ -4795,19 +5976,24 @@ Return ONLY the category name.
             return result
 
         logger.warning(
-            "Unexpected AI classification result: %r",
+            "Unexpected AI classification result; treating intent as unresolved: %r",
             result,
         )
 
-        return "chat"
+        # Never convert an invalid classifier response into `chat`. A false
+        # chat label can hide an order/modify/cancel request. Returning None
+        # keeps the request on the non-mutating natural-response fallback.
+        return None
 
     except Exception:
 
         logger.exception(
-            "AI intent classification failed."
+            "AI intent classification failed; intent remains unresolved."
         )
 
-        return "chat"
+        # Fail closed: classifier outages must never be interpreted as a
+        # positive intent to perform a restaurant operation.
+        return None
 
 # ============================================================
 # PENDING ORDER QUANTITY FOLLOW-UP
@@ -4977,10 +6163,7 @@ def update_pending_order_quantity(
 
         if quantity_text.isdigit():
 
-            quantity = max(
-                1,
-                int(quantity_text),
-            )
+            quantity = int(quantity_text)
 
         else:
 
@@ -4997,6 +6180,16 @@ def update_pending_order_quantity(
 
     if quantity is None:
         return None
+
+    from services.ai.menu_customizations import MAX_ORDER_ITEM_QUANTITY
+    if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
+        return {
+            "type": "response",
+            "message": customer_response(
+                f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                message,
+            ),
+        }
 
     # --------------------------------------------------------
     # FIND CUSTOMER
@@ -5058,6 +6251,15 @@ def update_pending_order_quantity(
 
         return None
 
+    if not item_text and len(items) > 1:
+        return {
+            "type": "response",
+            "message": customer_response(
+                "Which item should I change the quantity for? Please name it.",
+                message,
+            ),
+        }
+
     # --------------------------------------------------------
     # FIND TARGET
     # --------------------------------------------------------
@@ -5086,6 +6288,9 @@ def update_pending_order_quantity(
             extraction_message,
         )
 
+        if extracted.get("unmatched"):
+            return None
+
         requested_items = extracted.get(
             "items",
             [],
@@ -5104,25 +6309,18 @@ def update_pending_order_quantity(
         if not requested_name:
             return None
 
-        for item in items:
-
-            if not isinstance(
-                item,
-                dict,
-            ):
-                continue
-
-            item_name = clean_text(
-                item.get("name")
-                or ""
-            )
-
-            if (
-                item_name.lower()
-                == requested_name.lower()
-            ):
-                target = item
-                break
+        target, ambiguous_variant = _find_pending_item_variant(
+            items,
+            requested,
+        )
+        if ambiguous_variant:
+            return {
+                "type": "response",
+                "message": customer_response(
+                    "This item has multiple customized versions. Please specify its add-ons so I change the right one.",
+                    message,
+                ),
+            }
 
     else:
 
@@ -5229,9 +6427,7 @@ def update_pending_order_quantity(
         ensure_ascii=False,
     )
 
-    preview.total_price = float(
-        total
-    )
+    recalculate_record_totals(preview, total)
 
     db.session.commit()
 
@@ -5266,10 +6462,14 @@ def update_pending_order_quantity(
             f"• *{name}* × "
             f"{item_quantity}"
         )
+        _append_item_customization_lines(
+            lines, item, _currency_symbol_for_business(business_id)
+        )
 
+    _append_tax_breakdown(lines, preview, _currency_symbol_for_business(business_id))
     lines.extend([
         "",
-        f"Total: {total:,.0f} FCFA",
+        f"Total: {float(preview.total_price or 0):,.0f} {_currency_symbol_for_business(business_id)}",
         "",
         "Please confirm your order.",
     ])
@@ -5300,6 +6500,9 @@ def modify_pending_order(
     Supports straightforward add-item and remove-item requests
     without creating a real Order or calling the LLM.
     """
+
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
 
     from models.customer import Customer
     from models.pending_order import PendingOrder
@@ -5457,6 +6660,16 @@ def modify_pending_order(
             [],
         )
 
+        if extracted.get("unmatched"):
+            return {
+                "type": "response",
+                "message": customer_response(
+                    "I couldn't add those items because one or more requested products or add-ons are not configured on this menu: "
+                    + ", ".join(str(value) for value in extracted.get("unmatched", [])),
+                    message,
+                ),
+            }
+
         if not new_items:
             return {
                 "type": "response",
@@ -5482,101 +6695,71 @@ def modify_pending_order(
             if not new_name:
                 continue
 
+            from services.ai.menu_customizations import MAX_ORDER_ITEM_QUANTITY
+
             try:
-
-                new_quantity = max(
-                    1,
-                    int(
-                        new_item.get(
-                            "quantity",
-                            1,
-                        )
-                        or 1
+                new_quantity = int(new_item.get("quantity", 1) or 1)
+                new_price = float(new_item.get("price", 0) or 0)
+                new_base_price = float(new_item.get("base_price", new_price) or 0)
+            except (TypeError, ValueError):
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        "The requested quantity or price is invalid.",
+                        message,
                     ),
-                )
+                }
 
-                new_price = float(
-                    new_item.get(
-                        "price",
-                        0,
-                    )
-                    or 0
-                )
+            if new_quantity < 1 or new_quantity > MAX_ORDER_ITEM_QUANTITY:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                        message,
+                    ),
+                }
 
-            except (
-                TypeError,
-                ValueError,
-            ):
+            new_modifiers = new_item.get("modifiers") or []
+            new_instructions = clean_text(new_item.get("special_instructions") or "")
+            existing, ambiguous_variant = _find_pending_item_variant(items, new_item)
 
-                continue
-
-            existing = None
-
-            for item in items:
-
-                if not isinstance(
-                    item,
-                    dict,
-                ):
-                    continue
-
-                existing_name = clean_text(
-                    item.get("name")
-                    or ""
-                )
-
-                if (
-                    existing_name.lower()
-                    == new_name.lower()
-                ):
-
-                    existing = item
-                    break
+            # Adding an uncustomized item when several customized versions
+            # already exist creates a separate line instead of merging them.
+            if ambiguous_variant:
+                existing = None
 
             if existing:
-
                 try:
-
-                    current_quantity = max(
-                        1,
-                        int(
-                            existing.get(
-                                "quantity",
-                                1,
-                            )
-                            or 1
-                        ),
-                    )
-
-                except (
-                    TypeError,
-                    ValueError,
-                ):
-
+                    current_quantity = int(existing.get("quantity", 1) or 1)
+                except (TypeError, ValueError):
                     current_quantity = 1
 
-                existing["quantity"] = (
-                    current_quantity
-                    + new_quantity
-                )
+                combined_quantity = current_quantity + new_quantity
+                if combined_quantity > MAX_ORDER_ITEM_QUANTITY:
+                    return {
+                        "type": "response",
+                        "message": customer_response(
+                            f"Quantity must not exceed {MAX_ORDER_ITEM_QUANTITY} per item.",
+                            message,
+                        ),
+                    }
 
+                existing["quantity"] = combined_quantity
                 existing["price"] = new_price
-
-                existing["subtotal"] = (
-                    new_price
-                    * existing["quantity"]
-                )
+                existing["base_price"] = new_base_price
+                existing["modifiers"] = new_modifiers
+                existing["special_instructions"] = new_instructions
+                existing["subtotal"] = new_price * combined_quantity
 
             else:
-
                 items.append({
                     "name": new_name,
                     "quantity": new_quantity,
                     "price": new_price,
-                    "subtotal": (
-                        new_price
-                        * new_quantity
-                    ),
+                    "base_price": new_base_price,
+                    "modifiers": new_modifiers,
+                    "special_instructions": new_instructions,
+                    "subtotal": new_price * new_quantity,
                 })
 
     # ========================================================
@@ -5640,6 +6823,15 @@ def modify_pending_order(
             [],
         )
 
+        if extracted.get("unmatched"):
+            return {
+                "type": "response",
+                "message": customer_response(
+                    "I couldn't identify that exact item/customization to remove.",
+                    message,
+                ),
+            }
+
         if not requested_items:
 
             return {
@@ -5666,48 +6858,33 @@ def modify_pending_order(
             if not requested_name:
                 continue
 
+            from services.ai.menu_customizations import MAX_ORDER_ITEM_QUANTITY
             try:
+                remove_quantity = int(requested.get("quantity", 1) or 1)
+            except (TypeError, ValueError):
+                remove_quantity = 0
 
-                remove_quantity = max(
-                    1,
-                    int(
-                        requested.get(
-                            "quantity",
-                            1,
-                        )
-                        or 1
+            if remove_quantity < 1 or remove_quantity > MAX_ORDER_ITEM_QUANTITY:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                        message,
                     ),
-                )
+                }
 
-            except (
-                TypeError,
-                ValueError,
-            ):
-
-                remove_quantity = 1
-
-            target = None
-
-            for item in items:
-
-                if not isinstance(
-                    item,
-                    dict,
-                ):
-                    continue
-
-                item_name = clean_text(
-                    item.get("name")
-                    or ""
-                )
-
-                if (
-                    item_name.lower()
-                    == requested_name.lower()
-                ):
-
-                    target = item
-                    break
+            target, ambiguous_variant = _find_pending_item_variant(
+                items,
+                requested,
+            )
+            if ambiguous_variant:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        "This item has multiple customized versions. Please specify its add-ons so I remove the right one.",
+                        message,
+                    ),
+                }
 
             if not target:
 
@@ -5821,6 +6998,15 @@ def modify_pending_order(
             [],
         )
 
+        if extracted.get("unmatched"):
+            return {
+                "type": "response",
+                "message": customer_response(
+                    "I couldn't identify that exact item/customization and quantity.",
+                    message,
+                ),
+            }
+
         if not requested_items:
             return {
                 "type": "response",
@@ -5846,46 +7032,33 @@ def modify_pending_order(
             if not requested_name:
                 continue
 
+            from services.ai.menu_customizations import MAX_ORDER_ITEM_QUANTITY
             try:
+                requested_quantity = int(requested.get("quantity", 1) or 1)
+            except (TypeError, ValueError):
+                requested_quantity = 0
 
-                requested_quantity = max(
-                    1,
-                    int(
-                        requested.get(
-                            "quantity",
-                            1,
-                        )
-                        or 1
+            if requested_quantity < 1 or requested_quantity > MAX_ORDER_ITEM_QUANTITY:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                        message,
                     ),
-                )
+                }
 
-            except (
-                TypeError,
-                ValueError,
-            ):
-                continue
-
-            target = None
-
-            for item in items:
-
-                if not isinstance(
-                    item,
-                    dict,
-                ):
-                    continue
-
-                item_name = clean_text(
-                    item.get("name")
-                    or ""
-                )
-
-                if (
-                    item_name.lower()
-                    == requested_name.lower()
-                ):
-                    target = item
-                    break
+            target, ambiguous_variant = _find_pending_item_variant(
+                items,
+                requested,
+            )
+            if ambiguous_variant:
+                return {
+                    "type": "response",
+                    "message": customer_response(
+                        "This item has multiple customized versions. Please specify its add-ons so I change the right one.",
+                        message,
+                    ),
+                }
 
             if not target:
 
@@ -6000,9 +7173,7 @@ def modify_pending_order(
         ensure_ascii=False,
     )
 
-    preview.total_price = float(
-        total
-    )
+    recalculate_record_totals(preview, total)
 
     db.session.commit()
 
@@ -6036,10 +7207,14 @@ def modify_pending_order(
         lines.append(
             f"• *{name}* × {quantity}"
         )
+        _append_item_customization_lines(
+            lines, item, _currency_symbol_for_business(business_id)
+        )
 
+    _append_tax_breakdown(lines, preview, _currency_symbol_for_business(business_id))
     lines.extend([
         "",
-        f"Total: {total:,.0f} FCFA",
+        f"Total: {float(preview.total_price or 0):,.0f} {_currency_symbol_for_business(business_id)}",
         "",
         "Please confirm your order.",
     ])
@@ -6122,7 +7297,7 @@ def run_agent(
 
         if provider is None:
             _provider_start = time.perf_counter()
-            provider = OpenAIProvider()
+            provider = create_ai_provider()
 
             logger.warning(
                 "[PERF AGENT] provider initialization: %.3fs",
@@ -6237,19 +7412,95 @@ def run_agent(
             ),
         }
 
+    # ========================================================
+    # FAST GREETING VARIANTS
+    # ========================================================
+    #
+    # These are deterministic greetings expressed as a slightly
+    # longer sentence. Keep them local instead of sending them
+    # through the LLM.
+
+    fast_greeting_variants = {
+        # French
+        "bonjour comment puis je vous aider": (
+            "Bonjour ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+        "bonjour comment puis je vous aider": (
+            "Bonjour ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+        "bonsoir comment puis je vous aider": (
+            "Bonsoir ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+        "bonsoir comment puis je vous aider": (
+            "Bonsoir ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+        "salut comment puis je vous aider": (
+            "Salut ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+        "salut comment puis je vous aider": (
+            "Salut ! Comment puis-je vous aider aujourd’hui ?"
+        ),
+
+        # English
+        "hello how can i help you": (
+            "Hello! How can I help you today?"
+        ),
+        "hello how can i help you": (
+            "Hello! How can I help you today?"
+        ),
+        "hi how can i help you": (
+            "Hi! How can I help you today?"
+        ),
+        "hi how can i help you": (
+            "Hi! How can I help you today?"
+        ),
+
+        # Spanish
+        "hola como puedo ayudarte": (
+            "¡Hola! ¿Cómo puedo ayudarte hoy?"
+        ),
+        "hola como puedo ayudarte": (
+            "¡Hola! ¿Cómo puedo ayudarte hoy?"
+        ),
+
+        # Portuguese
+        "ola como posso ajudar": (
+            "Olá! Como posso ajudar hoje?"
+        ),
+        "ola como posso ajudar": (
+            "Olá! Como posso ajudar hoje?"
+        ),
+    }
+
+    fast_greeting_variant_response = (
+        fast_greeting_variants.get(
+            normalized_message
+        )
+    )
+
+    if fast_greeting_variant_response:
+        logger.info(
+            "Restaurant AI fast greeting variant: %s",
+            normalized_message,
+        )
+
+        return {
+            "type": "response",
+            "message": customer_response(
+                fast_greeting_variant_response,
+                message,
+            ),
+        }
+
     pending = None
 
     # ========================================================
     # FAST PENDING-ORDER CONFIRMATION / REJECTION
     # ========================================================
 
-    confirmation = is_confirmation(
-        message
-    )
+    confirmation = is_confirmation(message, history)
 
-    rejection = is_rejection(
-        message
-    )
+    rejection = is_rejection(message, history)
 
     if confirmation or rejection:
 
@@ -6276,7 +7527,7 @@ def run_agent(
                     )
 
                     return build_tool_response(
-                        provider=get_provider(),
+                        provider=None,
                         business_id=business_id,
                         phone=phone,
                         message=message,
@@ -6310,7 +7561,7 @@ def run_agent(
                     )
 
                     return build_tool_response(
-                        provider=get_provider(),
+                        provider=None,
                         business_id=business_id,
                         phone=phone,
                         message=message,
@@ -6333,6 +7584,54 @@ def run_agent(
                             message,
                         ),
                     }
+
+    # ========================================================
+    # PENDING ORDER FULFILLMENT
+    # ========================================================
+
+    try:
+
+        fulfillment_response = (
+            handle_pending_order_fulfillment(
+                business_id=business_id,
+                phone=phone,
+                message=message,
+                language=language,
+            )
+        )
+
+        if fulfillment_response:
+            return fulfillment_response
+
+    except Exception:
+
+        logger.exception(
+            "Pending order fulfillment handling failed."
+        )
+
+    # ========================================================
+    # PENDING ORDER QUANTITY FOLLOW-UP
+    # ========================================================
+    #
+    # Quantity follow-ups belong to pending-order state and must
+    # be resolved before preference learning or general intent
+    # classification. This prevents messages such as:
+    #   "make that two"
+    #   "change it to 3"
+    #   "mets-en deux"
+    # from falling through to unnecessary AI work.
+
+    quantity_update = (
+        update_pending_order_quantity(
+            business_id,
+            phone,
+            message,
+        )
+    )
+
+    if quantity_update:
+
+        return quantity_update
 
     # ========================================================
     # AMBIGUOUS BROAD ORDER REQUEST
@@ -6402,22 +7701,6 @@ def run_agent(
         )
 
     # ========================================================
-    # PENDING ORDER QUANTITY FOLLOW-UP
-    # ========================================================
-
-    quantity_update = (
-        update_pending_order_quantity(
-            business_id,
-            phone,
-            message,
-        )
-    )
-
-    if quantity_update:
-
-        return quantity_update
-
-    # ========================================================
     # FAST CLASSIFICATION
     # ========================================================
 
@@ -6428,6 +7711,13 @@ def run_agent(
     logger.info(
         "Restaurant AI fast classification: %s",
         classification,
+    )
+    emit_ai_event(
+        "ai_intent_classified",
+        business_id=business_id,
+        stage="fast_classifier",
+        outcome="deferred_to_model" if classification is None else "classified",
+        intent=classification or "llm_required",
     )
 
     # ========================================================
@@ -6452,6 +7742,74 @@ def run_agent(
             ),
             "i am fine": (
                 "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am fine thank you": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "im fine thank you": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am fine thanks": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "im fine thanks": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am doing fine": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "im doing fine": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "im fine thank you": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i'm fine thank you": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am fine thanks": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "im fine thanks": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i'm fine thanks": (
+                "I'm glad to hear that! "
+                "How can I help you today?"
+            ),
+            "i am doing fine": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "im doing fine": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "i'm doing fine": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "i am doing fine thank you": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "im doing fine thank you": (
+                "Glad to hear it! "
+                "How can I help you today?"
+            ),
+            "i'm doing fine thank you": (
+                "Glad to hear it! "
                 "How can I help you today?"
             ),
             "im good": (
@@ -6493,6 +7851,66 @@ def run_agent(
                 "Comment puis-je vous aider aujourd'hui ?"
             ),
             "je vais bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais bien merci beaucoup": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais tres bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais très bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais tres bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais très bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je vais bien merci beaucoup": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ca va tres bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ça va très bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ca va tres bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "ça va très bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je me porte tres bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je me porte très bien": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je me porte tres bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "je me porte très bien merci": (
+                "Ravi de l'entendre ! "
+                "Comment puis-je vous aider aujourd'hui ?"
+            ),
+            "merci je vais bien": (
                 "Ravi de l'entendre ! "
                 "Comment puis-je vous aider aujourd'hui ?"
             ),
@@ -6590,6 +8008,83 @@ def run_agent(
         "Restaurant AI classification: %s",
         classification,
     )
+
+    # Resolve a concise acceptance of the assistant's latest single-item offer.
+    # Existing pending-order confirmations are processed earlier above.
+    if is_contextual_acceptance(message) and history:
+        try:
+            from models.menu import Menu
+
+            last_assistant_response = next(
+                (
+                    clean_text(entry.get("response"))
+                    for entry in reversed(history)
+                    if isinstance(entry, dict) and clean_text(entry.get("response"))
+                ),
+                "",
+            )
+            available_menu_items = (
+                Menu.query
+                .filter_by(business_id=business_id, available=True)
+                .all()
+            )
+            recent_offer = resolve_single_item_from_assistant_response(
+                last_assistant_response,
+                available_menu_items,
+            )
+            if recent_offer:
+                resolved_order_text = (
+                    f"order {recent_offer['quantity']} {recent_offer['name']}"
+                )
+                result = create_order_preview(
+                    business_id, phone, resolved_order_text
+                )
+                if result.get("success"):
+                    preview = result.get("preview") or {}
+                    preview_items = preview.get("items") or []
+                    currency = (
+                        clean_text(preview.get("currency"))
+                        or _currency_symbol_for_business(business_id)
+                    )
+                    response_lines = ["Your order:", ""]
+                    for preview_item in preview_items:
+                        response_lines.append(
+                            f"• *{clean_text(preview_item.get('name'))}* × "
+                            f"{int(preview_item.get('quantity') or 1)}"
+                        )
+                        _append_item_customization_lines(
+                            response_lines, preview_item, currency
+                        )
+                    _append_tax_breakdown(response_lines, preview, currency)
+                    response_lines.extend([
+                        "",
+                        f"Total: {float(preview.get('total') or 0):,.0f} {currency}",
+                        "",
+                        "Would you like delivery or pickup?"
+                        if language != "French"
+                        else "Souhaitez-vous une livraison ou un retrait ?",
+                    ])
+                    response_lines = translate_order_preview_for_customer(
+                        response_lines, language, provider=None
+                    )
+                    return {
+                        "type": "response",
+                        "message": customer_response("\n".join(response_lines), message),
+                    }
+                if result.get("blocked"):
+                    blocked_message = (
+                        "Les actions de commande sont désactivées dans cet espace de test. "
+                        "Je n’ai donc rien ajouté à votre commande."
+                        if language == "French"
+                        else "Order actions are disabled in this developer playground. "
+                             "I have not added anything to your order."
+                    )
+                    return {
+                        "type": "response",
+                        "message": customer_response(blocked_message, message),
+                    }
+        except Exception:
+            logger.exception("Recent menu-offer acceptance resolution failed.")
 
     # ========================================================
     # CUSTOMER FEEDBACK / RELATIONSHIP RESPONSE
@@ -7110,6 +8605,9 @@ RULES:
                                         lines.append(
                                             f"• *{name}* × {quantity}"
                                         )
+                                        _append_item_customization_lines(
+                                            lines, item, _currency_symbol_for_business(business_id)
+                                        )
 
                                     suggestion = None
 
@@ -7138,16 +8636,25 @@ RULES:
                                             suggestion
                                         )
 
+                                    _append_tax_breakdown(
+                                        lines, preview, _currency_symbol_for_business(business_id)
+                                    )
                                     lines.extend([
                                         "",
                                         (
                                             f"Total: "
-                                            f"{float(total):,.0f} FCFA"
+                                            f"{float(total):,.0f} {_currency_symbol_for_business(business_id)}"
                                         ),
                                         "",
                                         (
-                                            "Please confirm "
-                                            "your order."
+                                            "Would you like delivery "
+                                            "or pickup?"
+                                            if str(language or "").lower()
+                                            != "french"
+                                            else (
+                                                "Souhaitez-vous une "
+                                                "livraison ou un retrait ?"
+                                            )
                                         ),
                                     ])
 
@@ -7257,6 +8764,9 @@ RULES:
                         lines.append(
                             f"• *{name}* × {quantity}"
                         )
+                        _append_item_customization_lines(
+                            lines, item, _currency_symbol_for_business(business_id)
+                        )
 
                     suggestion = None
 
@@ -7285,9 +8795,12 @@ RULES:
                             suggestion
                         )
 
+                    _append_tax_breakdown(
+                        lines, preview, _currency_symbol_for_business(business_id)
+                    )
                     lines.extend([
                         "",
-                        f"Total: {float(total):,.0f} FCFA",
+                        f"Total: {float(total):,.0f} {_currency_symbol_for_business(business_id)}",
                         "",
                         "Please confirm your order.",
                     ])
@@ -7384,7 +8897,7 @@ RULES:
                 try:
 
                     total_text = (
-                        f"{float(total):,.0f} FCFA"
+                        f"{float(total):,.0f} {_currency_symbol_for_business(business_id)}"
                     )
 
                 except (
@@ -7393,7 +8906,7 @@ RULES:
                 ):
 
                     total_text = (
-                        f"{total or 0} FCFA"
+                        f"{total or 0} {_currency_symbol_for_business(business_id)}"
                     )
 
                 response_lines = [
@@ -7577,233 +9090,36 @@ RULES:
             }
 
     # ========================================================
-    # CUSTOMER PREFERENCE MEMORY
-    # ========================================================
-
-    customer_preference_context = "No customer preference memory available."
-
-    try:
-        if customer:
-            preferences = (
-                CustomerPreference.query
-                .filter_by(
-                    customer_id=customer.id,
-                    business_id=business_id,
-                )
-                .order_by(
-                    CustomerPreference.strength.desc(),
-                    CustomerPreference.updated_at.desc(),
-                )
-                .limit(8)
-                .all()
-            )
-
-            preference_lines = []
-
-            for preference in preferences:
-
-                value = clean_text(
-                    preference.preference_value
-                )
-
-                if not value:
-                    continue
-
-                preference_lines.append(
-                    (
-                        f"- {preference.preference_type}: "
-                        f"{value} "
-                        f"(strength {preference.strength})"
-                    )
-                )
-
-            if preference_lines:
-                customer_preference_context = (
-                    "\n".join(preference_lines)
-                )
-
-    except Exception:
-        logger.exception(
-            "Failed to load customer preference memory."
-        )
-
-    # ========================================================
     # RECOMMENDATION
     # ========================================================
 
     if classification == "recommendation":
-
         try:
-
             recommendations = recommend_menu(
                 business_id,
                 limit=5,
-                customer_id=(
-                    customer.id
-                    if customer
-                    else None
-                ),
+                customer_id=customer.id if customer else None,
             )
-
-            if not recommendations:
-
-                return {
-                    "type": "response",
-                    "message": customer_response(
-                        "I couldn't find any menu items to recommend right now.",
-                        message,
-                    ),
-                }
-
-            recommendation_lines = []
-
-            for item in recommendations:
-
-                if not isinstance(
-                    item,
-                    dict,
-                ):
-                    continue
-
-                name = clean_text(
-                    item.get("name")
-                    or "Item"
-                )
-
-                description = clean_text(
-                    item.get("description")
-                    or ""
-                )
-
-                price = item.get(
-                    "price",
-                    0,
-                )
-
-                try:
-
-                    price_text = (
-                        f"{float(price):,.0f} FCFA"
-                    )
-
-                except (
-                    TypeError,
-                    ValueError,
-                ):
-
-                    price_text = (
-                        f"{price} FCFA"
-                    )
-
-                recommendation_lines.append(
-                    (
-                        f"- {name} | "
-                        f"{price_text} | "
-                        f"{description}"
-                    )
-                )
-
-            recommendation_context = (
-                "\n".join(
-                    recommendation_lines
-                )
+            response_text = build_grounded_recommendation_response(
+                message=message,
+                language=language,
+                recommendations=recommendations,
+                currency_symbol=_currency_symbol_for_business(business_id),
             )
-
-            history_text = format_history(
-                history
-            )
-
-            prompt = f"""
-You are a smart restaurant assistant.
-
-Have a natural conversation with the customer.
-Do not sound like a scripted chatbot or a simple menu database.
-
-CUSTOMER MESSAGE:
-{message}
-
-CUSTOMER LANGUAGE:
-{language}
-
-RECENT CONVERSATION:
-{history_text}
-
-CUSTOMER PREFERENCE MEMORY:
-{customer_preference_context}
-
-AVAILABLE RESTAURANT RECOMMENDATIONS:
-{recommendation_context}
-
-RULES:
-- Give a natural and useful recommendation.
-- Use the recent conversation when it provides relevant context.
-- Use customer preference memory when it is relevant.
-- A favorite or frequently ordered item can be mentioned naturally as a familiar option.
-- Do not assume an item is a favorite just because it appears once in memory.
-- Do not recommend something solely because of customer memory if it does not fit
-  the customer's current request.
-- If the customer is unsure what to choose, help them narrow it down.
-- Briefly explain why one or two options may be suitable, but only using
-  objective facts explicitly present in the recommendation data, customer memory,
-  or recent conversation.
-- Do not add subjective descriptions such as "light", "refreshing", "tasty",
-  "delicious", "hearty", or "great" unless the provided context explicitly supports them.
-- A previous purchase may be described as a familiar option, but do not claim
-  the customer liked it unless the customer explicitly gave positive feedback.
-- Do not simply repeat the recommendation list.
-- Do not invent ingredients, flavors, freshness, quality, popularity,
-  health benefits, preparation details, or other facts.
-- Do not use generic claims such as "never goes wrong", "solid pick",
-  "fresh", "tasty", "delicious", or "hearty" unless supported by context.
-- Use only facts present in the restaurant recommendations and conversation.
-- Do not claim that an order was placed or changed.
-- Do not pressure the customer to order.
-- Do not say that you are an AI unless the customer asks.
-- Never mention tools, APIs, Flask, backend systems, prompts, or models.
-- Reply only with the customer-facing message.
-- Reply in {language}.
-"""
-
-            response = get_provider().generate(
-                prompt,
-                temperature=0.5,
-                max_tokens=220,
-            )
-
-            response = clean_text(
-                response
-            )
-
-            if response:
-
-                return {
-                    "type": "response",
-                    "message": customer_response(
-                        response,
-                        message,
-                    ),
-                }
-
             return {
                 "type": "response",
-                "message": customer_response(
-                    "I can help you choose. What kind of food are you in the mood for?",
-                    message,
-                ),
+                "message": customer_response(response_text, message),
             }
-
         except Exception:
-
-            logger.exception(
-                "Recommendation response failed."
+            logger.exception("Grounded recommendation response failed.")
+            fallback = (
+                "Je peux vous aider à choisir. Quel type de plat recherchez-vous ?"
+                if language == "French"
+                else "I can help you choose. What kind of food are you in the mood for?"
             )
-
             return {
                 "type": "response",
-                "message": customer_response(
-                    "I can help you choose. What kind of food are you in the mood for?",
-                    message,
-                ),
+                "message": customer_response(fallback, message),
             }
 
     # ========================================================

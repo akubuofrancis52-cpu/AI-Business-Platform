@@ -1,7 +1,10 @@
 from datetime import datetime
 
+from database.db import db
 from models.business import Business
 from models.menu import Menu
+from services.business_config import get_business_currency_symbol
+from services.ai.menu_customizations import get_menu_modifiers
 
 from services.ai.menu_intelligence import (
     search_menu
@@ -23,12 +26,39 @@ def build_restaurant_prompt(
     # BUSINESS
     # ==========================
 
-    business = Business.query.get(
-        business_id
-    )
+    business = db.session.get(Business, business_id)
 
     if not business:
         return "Business not found."
+
+    currency_symbol = get_business_currency_symbol(business_id)
+    from services.fulfillment_config import get_fulfillment_config
+    fulfilment = get_fulfillment_config(business_id)
+    zone_text = (
+        ", ".join(
+            f"{zone['name']}: {zone['fee']} {currency_symbol}"
+            for zone in fulfilment["delivery_zones"]
+        )
+        if fulfilment["delivery_zones"]
+        else "All addresses (no zones configured; base fee applies)"
+    )
+    from services.fulfillment_config import validate_customer_order_window
+    order_window = validate_customer_order_window(business_id)
+    order_window_text = "accepting now" if order_window["success"] else f"not accepting now ({order_window.get('reason')})"
+    fulfilment_text = (
+        f"Current order window: {order_window_text}\n"
+        f"Accepting new orders: {'yes' if fulfilment['accepting_orders'] else 'no'}\n"
+        f"Delivery enabled: {'yes' if fulfilment['delivery_enabled'] else 'no'}\n"
+        f"Pickup enabled: {'yes' if fulfilment['pickup_enabled'] else 'no'}\n"
+        f"Minimum order subtotal: {fulfilment['minimum_order_amount']} {currency_symbol}\n"
+        f"Delivery zones: {zone_text}\n"
+        f"Base delivery fee: {fulfilment['base_delivery_fee']} {currency_symbol}\n"
+        f"Delivery fee taxable: {'yes' if fulfilment['delivery_fee_taxable'] else 'no'}\n"
+        f"Estimated preparation time: {fulfilment['estimated_prep_time_minutes']} minutes\n"
+        f"Business timezone: {fulfilment['timezone']}\n"
+        f"Opening schedule enforcement: {'enabled' if fulfilment['enforce_business_hours'] else 'disabled'}\n"
+        f"Weekly opening schedule: {fulfilment['opening_schedule_text'] or 'Not configured'}"
+    )
 
     # ==========================
     # AVAILABLE MENU
@@ -72,8 +102,18 @@ def build_restaurant_prompt(
 
             menu_text += f"""
 ITEM: {item.name}
-PRICE: {item.price:,.0f} FCFA
+PRICE: {item.price:,.0f} {currency_symbol}
 """
+
+            configured_modifiers = get_menu_modifiers(item)
+            if configured_modifiers:
+                menu_text += "AVAILABLE ADD-ONS:\n"
+                for modifier in configured_modifiers:
+                    menu_text += (
+                        f"- {modifier['name']}: "
+                        f"{float(modifier.get('price', 0) or 0):,.0f} "
+                        f"{currency_symbol}\n"
+                    )
 
             if item.description:
 
@@ -125,7 +165,7 @@ most relevant to the customer's request.
             intelligence_text += f"""
 ITEM: {item["name"]}
 CATEGORY: {item["category"]}
-PRICE: {item["price"]:,.0f} FCFA
+PRICE: {item["price"]:,.0f} {currency_symbol}
 """
 
             if item["description"]:
@@ -198,6 +238,12 @@ Address:
 Phone:
 {business.phone or "Not provided"}
 
+ORDERING AND FULFILMENT POLICY
+
+{fulfilment_text}
+
+Use this configuration as the source of truth. Never promise delivery to an unlisted zone, waive a configured minimum, invent a fee, or accept orders when the restaurant is paused. Deterministic server-side validation remains authoritative.
+
 CUSTOMER
 
 Name:
@@ -253,7 +299,10 @@ IMPORTANT MENU INTELLIGENCE RULES
 13. Never create a product based only on what the
     customer describes.
 
-14. All prices must be displayed in FCFA.
+14. All prices must be displayed in {currency_symbol}.
+15. Offer only add-ons explicitly configured for that menu item.
+16. Never invent add-ons or their prices.
+17. Free-text kitchen instructions do not change the item price.
 
 15. Never invent:
     - discounts

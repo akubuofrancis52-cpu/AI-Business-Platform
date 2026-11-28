@@ -1,0 +1,40 @@
+# Repository metadata and local environments
+.git
+.gitignore
+.venv
+**/.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+**/.pytest_cache
+
+# Never send secrets, local databases, or local runtime state to the build
+.env
+.env.*
+**/.env
+**/.env.*
+*.db
+*.sqlite
+*.sqlite3
+backend/instance/
+instance/
+**/backups/
+**/*.backup
+**/*.bak
+
+# Tests, audit dumps, editor state, and unrelated projects
+**/test_*.py
+**/*_test.py
+**/.coverage
+**/htmlcov/
+AI-Business-Platform-main/
+G0DM0D3/
+AUDIT_BUNDLE_*
+agent_audit*
+agent_core_only.txt
+agent_hardening_source.txt
+critical_*.txt
+*.zip
+*.log
+.vscode/
+.idea/

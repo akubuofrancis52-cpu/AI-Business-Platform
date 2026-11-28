@@ -10,12 +10,13 @@
     <section class="stats-grid crm-stats stagger-grid">
         <article class="metric-card glass shadow-soft float-card"><span class="metric-label">Total customers</span><strong>{{ total_customers }}</strong><small>People in your CRM</small></article>
         <article class="metric-card glass shadow-soft tint-sky float-card"><span class="metric-label">Customers with orders</span><strong>{{ customers_with_orders }}</strong><small>Customers who converted</small></article>
-        <article class="metric-card glass shadow-soft tint-mint float-card"><span class="metric-label">Customer revenue</span><strong>{{ "{:,.0f}".format(total_revenue) }}</strong><small>FCFA tracked revenue</small></article>
+        <article class="metric-card glass shadow-soft tint-mint float-card"><span class="metric-label">Customer revenue</span><strong>{{ "{:,.0f}".format(total_revenue) }}</strong><small>{{ currency }} tracked revenue</small></article>
     </section>
 
     <section class="glass shadow-soft panel-card">
         <div class="panel-heading"><div><h2>Add customer</h2><p>Add a customer manually to your CRM.</p></div><span class="panel-icon mint">+</span></div>
         <form method="POST" class="form-grid-4 premium-form inline-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="field-group"><label for="name">Customer name</label><input id="name" type="text" name="name" placeholder="John Doe"></div>
             <div class="field-group"><label for="phone">Phone number</label><input id="phone" type="text" name="phone" placeholder="229XXXXXXXX" required></div>
             <div class="field-group"><label for="language">Language</label><select id="language" name="language"><option value="English">English</option><option value="French">Français</option><option value="Spanish">Español</option></select></div>
@@ -35,7 +36,7 @@
                 {% set stats = customer_stats[customer.id] %}
                 <article class="customer-card glass shadow-soft flip-card">
                     <div class="customer-top"><div class="customer-avatar">{{ (customer.name or 'U')[0]|upper }}</div><div class="customer-title"><h3>{{ customer.name or "Unknown Customer" }}</h3><p>{{ customer.phone }}</p></div><span class="language-badge">{{ 'FR' if customer.language == 'French' else 'ES' if customer.language == 'Spanish' else 'EN' }}</span></div>
-                    <div class="customer-metrics"><div><span>Orders</span><strong>{{ stats.orders }}</strong></div><div><span>Spent</span><strong>{{ "{:,.0f}".format(stats.spent) }} FCFA</strong></div></div>
+                    <div class="customer-metrics"><div><span>Orders</span><strong>{{ stats.orders }}</strong></div><div><span>Spent</span><strong>{{ "{:,.0f}".format(stats.spent) }} {{ currency }}</strong></div></div>
                     <div class="customer-activity"><span>Latest activity</span>{% if customer.conversations %}{% set latest_chat = customer.conversations[-1] %}<strong>AI conversation</strong><p>{{ latest_chat.message[:100] }}{% if latest_chat.message|length > 100 %}...{% endif %}</p>{% elif stats.last_order %}<strong>Latest order #{{ stats.last_order.id }}</strong><p>{{ stats.last_order.status }}</p>{% else %}<p>No activity yet.</p>{% endif %}</div>
                     <div class="card-actions"><a href="/business/{{ business.id }}/customer/{{ customer.id }}" class="btn-dark btn-small">View customer</a><a href="tel:{{ customer.phone }}" class="btn-glass btn-small">Call</a></div>
                 </article>

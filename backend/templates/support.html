@@ -18,6 +18,7 @@
     <div class="support-form-pane">
       <div class="support-form-head"><span class="eyebrow-pill"><span class="eyebrow-dot sky"></span>Send a message</span><h2>How can we help?</h2><p>Include the details and we’ll have the right context to help.</p></div>
       <form method="POST" action="/support" class="premium-form support-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-grid-2">
           <div class="field-group field-floating"><input id="support_name" name="name" type="text" placeholder=" " value="{{ request.form.get('name','') }}" required><label for="support_name">Name</label></div>
           <div class="field-group field-floating"><input id="support_email" name="email" type="email" placeholder=" " value="{{ request.form.get('email','') }}" required><label for="support_email">Email address</label></div>

@@ -20,3 +20,5 @@ class Menu(db.Model):
         db.ForeignKey("business.id"),
         nullable=False
     )
+    # Restaurant-configured priced add-ons, stored as validated JSON.
+    modifiers_json = db.Column(db.Text, nullable=True)

@@ -14,6 +14,11 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
+def _provider_event(event, **fields):
+    from services.ai.observability import emit_ai_event
+    emit_ai_event(event, **fields)
+
+
 class OpenAIProvider(AIProvider):
     """
     AI provider.
@@ -35,6 +40,10 @@ class OpenAIProvider(AIProvider):
             "OPENROUTER_API_KEY"
         )
 
+        self.fallback_client = None
+        self.fallback_provider_name = None
+        self.fallback_model = None
+
         if self.groq_api_key:
 
             self.client = OpenAI(
@@ -48,6 +57,20 @@ class OpenAIProvider(AIProvider):
                 "GROQ_MODEL",
                 "openai/gpt-oss-20b",
             )
+
+            # Prefer Groq, but retain OpenRouter as a real secondary provider
+            # when both credentials are configured. This is request-scoped and
+            # does not change the existing provider interface.
+            if self.openrouter_api_key:
+                self.fallback_client = OpenAI(
+                    api_key=self.openrouter_api_key,
+                    base_url="https://openrouter.ai/api/v1",
+                )
+                self.fallback_provider_name = "OpenRouter"
+                self.fallback_model = os.getenv(
+                    "OPENROUTER_MODEL",
+                    "openrouter/free",
+                )
 
         elif self.openrouter_api_key:
 
@@ -70,6 +93,85 @@ class OpenAIProvider(AIProvider):
                 "OPENROUTER_API_KEY is configured."
             )
 
+    def _generate_with_client(
+        self,
+        client,
+        provider_name,
+        model,
+        messages,
+        temperature,
+        max_tokens,
+    ):
+        """Call one OpenAI-compatible provider, retrying once on failure."""
+        request_kwargs = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+
+        if (
+            provider_name == "Groq"
+            and model.startswith("openai/gpt-oss")
+        ):
+            request_kwargs["reasoning_effort"] = "low"
+
+        started = time.perf_counter()
+        last_error = None
+
+        for attempt in range(2):
+            try:
+                response = client.chat.completions.create(**request_kwargs)
+                choices = getattr(response, "choices", None) or []
+                if choices:
+                    content = (
+                        getattr(choices[0].message, "content", None)
+                        or ""
+                    )
+                    content = str(content).strip()
+                    if content:
+                        elapsed = time.perf_counter() - started
+                        logger.warning(
+                            "[PERF] %s %.2fs model=%s",
+                            provider_name,
+                            elapsed,
+                            model,
+                        )
+                        _provider_event(
+                            "ai_provider_request_completed",
+                            provider=provider_name,
+                            model=model,
+                            duration_ms=elapsed * 1000,
+                            outcome="success",
+                            attempt_count=attempt + 1,
+                        )
+                        return content
+                last_error = RuntimeError(
+                    f"{provider_name} returned no usable response."
+                )
+            except Exception as exc:
+                last_error = exc
+                if attempt == 0:
+                    logger.warning(
+                        "%s request failed; retrying once (%s).",
+                        provider_name,
+                        type(exc).__name__,
+                    )
+
+        elapsed = time.perf_counter() - started
+        _provider_event(
+            "ai_provider_request_failed",
+            provider=provider_name,
+            model=model,
+            duration_ms=elapsed * 1000,
+            outcome="error",
+            attempt_count=2,
+            error_type=type(last_error).__name__ if last_error else "RuntimeError",
+        )
+        raise RuntimeError(
+            f"{provider_name} request failed after retry."
+        ) from last_error
+
     def generate(
         self,
         prompt,
@@ -77,10 +179,7 @@ class OpenAIProvider(AIProvider):
         temperature=0.7,
         max_tokens=1000,
     ):
-        """
-        Generate an AI response.
-        """
-
+        """Generate text with primary-provider retry and optional failover."""
         messages = [
             {
                 "role": "system",
@@ -89,161 +188,60 @@ class OpenAIProvider(AIProvider):
         ]
 
         if conversation_history:
-
             for message in conversation_history:
-
-                if not isinstance(
-                    message,
-                    dict
-                ):
+                if not isinstance(message, dict):
                     continue
-
-                role = message.get(
-                    "role"
-                )
-
-                content = message.get(
-                    "content"
-                )
-
-                if role not in (
-                    "user",
-                    "assistant"
-                ):
+                role = message.get("role")
+                content = message.get("content")
+                if role not in ("user", "assistant") or not content:
                     continue
-
-                if not content:
-                    continue
-
-                messages.append(
-                    {
-                        "role": role,
-                        "content": str(content),
-                    }
-                )
+                messages.append({"role": role, "content": str(content)})
 
         try:
-
-            ai_start = time.perf_counter()
-
-            request_kwargs = {
-                "model": self.model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-
-            if (
-                self.provider_name == "Groq"
-                and self.model.startswith(
-                    "openai/gpt-oss"
-                )
-            ):
-                request_kwargs[
-                    "reasoning_effort"
-                ] = "low"
-
-            response = None
-            content = ""
-
-            for attempt in range(2):
-
-                try:
-
-                    response = (
-                        self.client
-                        .chat
-                        .completions
-                        .create(
-                            **request_kwargs
-                        )
-                    )
-
-                except Exception:
-
-                    if attempt == 1:
-                        raise
-
-                    continue
-
-                if not response.choices:
-
-                    if attempt == 0:
-
-                        logger.warning(
-                            "%s returned no choices; retrying once.",
-                            self.provider_name,
-                        )
-
-                        continue
-
-                    raise RuntimeError(
-                        "The AI provider returned "
-                        "no choices."
-                    )
-
-                choice = response.choices[0]
-
-                content = (
-                    choice.message.content
-                )
-
-                if content:
-
-                    content = str(
-                        content
-                    ).strip()
-
-                    if content:
-                        break
-
-                if attempt == 0:
-
-                    logger.warning(
-                        "%s returned an empty response; "
-                        "retrying once.",
-                        self.provider_name,
-                    )
-
-                    continue
-
-                raise RuntimeError(
-                    "The AI provider returned "
-                    "an empty response."
-                )
-
-            elapsed = (
-                time.perf_counter()
-                - ai_start
+            return self._generate_with_client(
+                self.client,
+                self.provider_name,
+                self.model,
+                messages,
+                temperature,
+                max_tokens,
             )
+        except Exception as primary_error:
+            if not self.fallback_client:
+                logger.exception("%s request failed; no fallback is configured.", self.provider_name)
+                raise RuntimeError(
+                    f"{self.provider_name} request failed: {primary_error}"
+                ) from primary_error
 
             logger.warning(
-                "[PERF] %s %.2fs model=%s",
+                "Primary AI provider %s failed; attempting configured fallback %s.",
                 self.provider_name,
-                elapsed,
-                self.model,
+                self.fallback_provider_name,
             )
-
-            if not content:
-
-                raise RuntimeError(
-                    "The AI provider returned "
-                    "empty text."
+            _provider_event(
+                "ai_provider_failover_started",
+                provider=self.provider_name,
+                model=self.model,
+                outcome="fallback_started",
+                fallback_provider=self.fallback_provider_name,
+            )
+            try:
+                return self._generate_with_client(
+                    self.fallback_client,
+                    self.fallback_provider_name,
+                    self.fallback_model,
+                    messages,
+                    temperature,
+                    max_tokens,
                 )
-
-            return content
-
-        except Exception as exc:
-
-            logger.exception(
-                "%s request failed",
-                self.provider_name,
-            )
-
-            raise RuntimeError(
-                f"{self.provider_name} "
-                f"request failed: {exc}"
-            ) from exc
+            except Exception as fallback_error:
+                logger.exception(
+                    "Fallback AI provider %s also failed.",
+                    self.fallback_provider_name,
+                )
+                raise RuntimeError(
+                    "AI generation failed on the primary and fallback providers."
+                ) from fallback_error
 
     def analyze_image(
         self,
@@ -352,6 +350,15 @@ class OpenAIProvider(AIProvider):
                 time.perf_counter()
                 - ai_start
             )
+            _provider_event(
+                "ai_provider_request_completed",
+                provider=self.provider_name,
+                model=vision_model,
+                duration_ms=elapsed * 1000,
+                outcome="success",
+                attempt_count=1,
+                stage="vision",
+            )
 
             logger.warning(
                 "[PERF] %s vision %.2fs model=%s",
@@ -364,6 +371,14 @@ class OpenAIProvider(AIProvider):
 
         except Exception as exc:
 
+            _provider_event(
+                "ai_provider_request_failed",
+                provider=self.provider_name,
+                model=vision_model,
+                outcome="error",
+                error_type=type(exc).__name__,
+                stage="vision",
+            )
             logger.exception(
                 "%s vision request failed",
                 self.provider_name,

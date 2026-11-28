@@ -1,5 +1,13 @@
+import json
+
 from database.db import db
+from services.business_config import get_business_currency_symbol
 from services.inventory import check_menu_item_stock
+from services.ai.menu_customizations import (
+    MAX_ORDER_ITEM_QUANTITY,
+    validate_requested_customizations,
+)
+from services.order_lifecycle import transition_order
 import traceback
 
 from models.order import Order
@@ -7,34 +15,109 @@ from models.order_item import OrderItem
 from models.menu import Menu
 from models.customer import Customer
 
+from services.ai.execution_context import (
+    order_mutations_enabled,
+    order_mutations_blocked_result,
+)
 
 
-def _find_item(
-    order,
-    item_name
-):
-    """
-    Find an order item using
-    case-insensitive matching.
-    """
 
+
+def _matching_items(order, item_name):
     if not item_name:
+        return []
+    target = item_name.strip().casefold()
+    exact = [
+        item for item in order.items
+        if (item.name or "").strip().casefold() == target
+    ]
+    if exact:
+        return exact
+    return [
+        item for item in order.items
+        if target in (item.name or "").strip().casefold()
+    ]
+
+
+def _find_item(order, item_name):
+    matches = _matching_items(order, item_name)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _modifier_signature(modifiers):
+    normalized = [
+        {
+            "name": str(item.get("name") or "").casefold(),
+            "price": float(item.get("price") or 0),
+            "quantity": int(item.get("quantity") or 1),
+        }
+        for item in (modifiers or [])
+        if isinstance(item, dict)
+    ]
+    return json.dumps(sorted(normalized, key=lambda item: item["name"]), sort_keys=True)
+
+
+def _find_requested_item_variant(
+    order,
+    item_name,
+    target_modifiers=None,
+    target_special_instructions=None,
+):
+    matches = _matching_items(order, item_name)
+    if target_modifiers or target_special_instructions:
+        expected_modifiers = _modifier_signature(target_modifiers)
+        expected_instructions = str(target_special_instructions or "").strip().casefold()
+        matches = [
+            item for item in matches
+            if _modifier_signature(getattr(item, "modifiers", [])) == expected_modifiers
+            and str(getattr(item, "special_instructions", None) or "").strip().casefold() == expected_instructions
+        ]
+
+    if len(matches) == 1:
+        return matches[0], False
+    if len(matches) > 1:
+        return None, True
+    return None, False
+
+
+def _find_customized_item(order, item_name, modifiers, special_instructions):
+    expected = _modifier_signature(modifiers)
+    expected_instructions = str(special_instructions or "").strip().casefold()
+    for item in order.items:
+        if (item.name or "").strip().casefold() != item_name.strip().casefold():
+            continue
+        if _modifier_signature(getattr(item, "modifiers", [])) != expected:
+            continue
+        if str(getattr(item, "special_instructions", None) or "").strip().casefold() != expected_instructions:
+            continue
+        return item
+    return None
+
+
+def _reconcile_inventory_or_fail(order):
+    from services.inventory import reconcile_inventory_reservations_for_order
+
+    result = reconcile_inventory_reservations_for_order(order)
+    if result.get("success"):
         return None
 
-    target = item_name.strip().lower()
-
-    for item in order.items:
-
-        if item.name.strip().lower() == target:
-            return item
-
-    # Partial fallback
-    for item in order.items:
-
-        if target in item.name.strip().lower():
-            return item
-
-    return None
+    db.session.rollback()
+    ingredient_name = result.get("ingredient_name")
+    if ingredient_name:
+        message = (
+            f"The change cannot be saved because {ingredient_name} "
+            "does not have enough available stock."
+        )
+    else:
+        message = (
+            "The change cannot be saved because inventory reservations "
+            "could not be reconciled safely."
+        )
+    return {
+        "success": False,
+        "message": message,
+        "inventory": result,
+    }
 
 
 def recalculate_order_total(
@@ -56,10 +139,30 @@ def recalculate_order_total(
 
         total += item.subtotal
 
-    order.total_price = total
+    from services.order_pricing import recalculate_record_totals
 
-    return total
+    pricing = recalculate_record_totals(order, total)
+    return pricing["total_price"]
 
+
+
+def _claim_whatsapp_order_action(order, action, *, target=None, payload=None):
+    """Fence a non-additive order mutation to one inbound WhatsApp turn."""
+    from services.turn_idempotency import (
+        build_order_action_effect_key,
+        claim_turn_effect,
+    )
+    from services.whatsapp_lease import current_whatsapp_message_id
+
+    return claim_turn_effect(
+        current_whatsapp_message_id(),
+        build_order_action_effect_key(
+            order.id,
+            action,
+            target=target,
+            payload=payload,
+        ),
+    )
 
 def execute_order_action(
     business_id,
@@ -67,6 +170,8 @@ def execute_order_action(
     command
 ):
 
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
     action = command.get(
         "action",
         "unknown"
@@ -80,9 +185,11 @@ def execute_order_action(
         "quantity"
     )
 
-    new_item_name = command.get(
-        "new_item_name"
-    )
+    new_item_name = command.get("new_item_name")
+    requested_modifiers = command.get("modifiers") or []
+    special_instructions = command.get("special_instructions") or ""
+    target_modifiers = command.get("target_modifiers") or []
+    target_special_instructions = command.get("target_special_instructions") or ""
 
     # --------------------------
     # CANCEL
@@ -92,6 +199,8 @@ def execute_order_action(
 
         if order.status in {
             "Completed",
+            "Delivered",
+            "Rejected",
             "Cancelled"
         }:
 
@@ -103,9 +212,37 @@ def execute_order_action(
                 )
             }
 
-        order.status = "Cancelled"
+        if not _claim_whatsapp_order_action(order, "cancel"):
+            return {
+                "success": True,
+                "action": "cancel",
+                "idempotent_replay": True,
+                "message": f"Order #{order.id} was already cancelled from this message.",
+                "total": float(order.total_price or 0),
+            }
 
-        db.session.commit()
+        try:
+
+            transition_order(
+                order,
+                "Cancelled",
+                reason="Customer requested cancellation",
+            )
+
+            db.session.commit()
+
+        except (ValueError, RuntimeError) as exc:
+
+            db.session.rollback()
+
+            return {
+                "success": False,
+                "action": "cancel",
+                "message": str(exc),
+                "total": float(
+                    order.total_price or 0
+                )
+            }
 
         return {
             "success": True,
@@ -136,16 +273,51 @@ def execute_order_action(
             )
         }
 
+    # Payment integrity:
+    # Never modify an order after it has been paid or while a
+    # PayDunya invoice token exists. The invoice was created
+    # from the current order contents and total, so changing
+    # the order would make that invoice stale.
+    if str(
+        getattr(order, "payment_status", "") or ""
+    ).strip().lower() == "paid":
+
+        return {
+            "success": False,
+            "message": (
+                "This order has already been paid "
+                "and can no longer be modified."
+            )
+        }
+
+    if getattr(order, "payment_token", None):
+
+        return {
+            "success": False,
+            "message": (
+                "This order already has an active "
+                "payment invoice and can no longer "
+                "be modified."
+            )
+        }
+
     # --------------------------
     # REMOVE ITEM
     # --------------------------
 
     if action == "remove_item":
 
-        item = _find_item(
+        item, ambiguous_variant = _find_requested_item_variant(
             order,
-            item_name
+            item_name,
+            target_modifiers,
+            target_special_instructions,
         )
+        if ambiguous_variant:
+            return {
+                "success": False,
+                "message": "This item has multiple customized versions. Specify the add-ons so I update the right one.",
+            }
 
         if not item:
 
@@ -158,11 +330,36 @@ def execute_order_action(
                 )
             }
 
-        db.session.delete(
-            item
-        )
+        if not _claim_whatsapp_order_action(
+            order,
+            "remove_item",
+            target={
+                "item_id": item.id,
+                "name": item.name,
+                "modifiers": getattr(item, "modifiers", []),
+                "special_instructions": item.special_instructions,
+            },
+        ):
+            return {
+                "success": True,
+                "action": "remove_item",
+                "idempotent_replay": True,
+                "message": f"{item_name} was already removed from this message.",
+                "total": float(order.total_price or 0),
+            }
 
+        # Keep the in-memory relationship collection in sync before
+        # recalculating totals; otherwise the deleted line can still be
+        # included in order.items until the session is expired.
+        if item in order.items:
+            order.items.remove(item)
+
+        db.session.delete(item)
         db.session.flush()
+
+        inventory_error = _reconcile_inventory_or_fail(order)
+        if inventory_error:
+            return inventory_error
 
         remaining_items = OrderItem.query.filter_by(
             order_id=order.id
@@ -198,10 +395,17 @@ def execute_order_action(
 
     if action == "set_quantity":
 
-        item = _find_item(
+        item, ambiguous_variant = _find_requested_item_variant(
             order,
-            item_name
+            item_name,
+            target_modifiers,
+            target_special_instructions,
         )
+        if ambiguous_variant:
+            return {
+                "success": False,
+                "message": "This item has multiple customized versions. Specify the add-ons so I update the right one.",
+            }
 
         if not item:
 
@@ -227,16 +431,39 @@ def execute_order_action(
                 )
             }
 
-        if quantity < 1:
+        if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
 
             return {
                 "success": False,
                 "message": (
-                    "Quantity must be at least 1."
+                    f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}."
                 )
             }
 
+        if not _claim_whatsapp_order_action(
+            order,
+            "set_quantity",
+            target={
+                "item_id": item.id,
+                "name": item.name,
+                "modifiers": getattr(item, "modifiers", []),
+                "special_instructions": item.special_instructions,
+            },
+            payload={"quantity": quantity},
+        ):
+            return {
+                "success": True,
+                "action": "set_quantity",
+                "idempotent_replay": True,
+                "message": f"{item.name} quantity was already updated from this message.",
+                "total": float(order.total_price or 0),
+            }
+
         item.quantity = quantity
+
+        inventory_error = _reconcile_inventory_or_fail(order)
+        if inventory_error:
+            return inventory_error
 
         recalculate_order_total(
             order
@@ -291,18 +518,38 @@ def execute_order_action(
             }
 
         try:
-            quantity = int(
-                quantity or 1
-            )
+            quantity = int(1 if quantity is None else quantity)
         except (TypeError, ValueError):
-            quantity = 1
+            return {
+                "success": False,
+                "message": "The requested quantity is invalid.",
+            }
 
-        if quantity < 1:
-            quantity = 1
+        if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
+            return {
+                "success": False,
+                "message": f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+            }
 
-        existing = _find_item(
+        customization = validate_requested_customizations(
+            menu,
+            requested_modifiers=requested_modifiers,
+            special_instructions=special_instructions,
+        )
+        if customization["unmatched"]:
+            return {
+                "success": False,
+                "message": (
+                    "These add-ons or instructions could not be validated: "
+                    + ", ".join(customization["unmatched"])
+                ),
+            }
+
+        existing = _find_customized_item(
             order,
-            menu.name
+            menu.name,
+            customization["modifiers"],
+            customization["special_instructions"],
         )
 
         resulting_quantity = (
@@ -314,6 +561,7 @@ def execute_order_action(
         stock_check = check_menu_item_stock(
             menu_id=menu.id,
             quantity=resulting_quantity,
+            exclude_order_id=order.id,
         )
 
         if not stock_check["available"]:
@@ -331,20 +579,43 @@ def execute_order_action(
                     "inventory": stock_check,
                 }
 
+        from services.turn_idempotency import build_add_item_effect_key, claim_turn_effect
+        from services.whatsapp_lease import current_whatsapp_message_id
+        if not claim_turn_effect(
+            current_whatsapp_message_id(),
+            build_add_item_effect_key(
+                order.id,
+                menu.name,
+                customization["modifiers"],
+                customization["special_instructions"],
+            ),
+        ):
+            return {
+                "success": True,
+                "action": "add_item",
+                "idempotent_replay": True,
+                "message": f"{menu.name} was already added from this message.",
+                "total": float(order.total_price or 0),
+            }
+
         if existing:
 
             existing.quantity += quantity
+            existing.subtotal = float(existing.price or 0) * existing.quantity
 
         else:
 
             order_item = OrderItem(
                 name=menu.name,
                 quantity=quantity,
-                price=float(menu.price),
-                subtotal=(
-                    float(menu.price)
-                    * quantity
+                price=float(customization["price"]),
+                subtotal=float(customization["price"]) * quantity,
+                base_price=float(customization["base_price"]),
+                modifiers_json=json.dumps(
+                    customization["modifiers"],
+                    ensure_ascii=False,
                 ),
+                special_instructions=customization["special_instructions"] or None,
             )
 
             order.items.append(
@@ -352,6 +623,10 @@ def execute_order_action(
             )
 
         db.session.flush()
+
+        inventory_error = _reconcile_inventory_or_fail(order)
+        if inventory_error:
+            return inventory_error
 
         recalculate_order_total(
             order
@@ -377,10 +652,17 @@ def execute_order_action(
 
     if action == "replace_item":
 
-        old_item = _find_item(
+        old_item, ambiguous_variant = _find_requested_item_variant(
             order,
-            item_name
+            item_name,
+            target_modifiers,
+            target_special_instructions,
         )
+        if ambiguous_variant:
+            return {
+                "success": False,
+                "message": "This item has multiple customized versions. Specify the add-ons so I replace the right one.",
+            }
 
         if not old_item:
 
@@ -428,6 +710,7 @@ def execute_order_action(
         stock_check = check_menu_item_stock(
             menu_id=menu.id,
             quantity=old_quantity,
+            exclude_order_id=order.id,
         )
 
         if (
@@ -443,15 +726,57 @@ def execute_order_action(
                 "inventory": stock_check,
             }
 
+        customization = validate_requested_customizations(
+            menu,
+            requested_modifiers=requested_modifiers,
+            special_instructions=special_instructions,
+        )
+        if customization["unmatched"]:
+            return {
+                "success": False,
+                "message": (
+                    "These add-ons or instructions could not be validated: "
+                    + ", ".join(customization["unmatched"])
+                ),
+            }
+
+        if not _claim_whatsapp_order_action(
+            order,
+            "replace_item",
+            target={
+                "item_id": old_item.id,
+                "name": old_item.name,
+                "modifiers": getattr(old_item, "modifiers", []),
+                "special_instructions": old_item.special_instructions,
+            },
+            payload={
+                "new_item": menu.name,
+                "modifiers": customization["modifiers"],
+                "special_instructions": customization["special_instructions"],
+            },
+        ):
+            return {
+                "success": True,
+                "action": "replace_item",
+                "idempotent_replay": True,
+                "message": f"{menu.name} was already substituted from this message.",
+                "total": float(order.total_price or 0),
+            }
+
         old_item.name = menu.name
-        old_item.price = float(
-            menu.price
+        old_item.price = float(customization["price"])
+        old_item.base_price = float(customization["base_price"])
+        old_item.modifiers_json = json.dumps(
+            customization["modifiers"],
+            ensure_ascii=False,
         )
+        old_item.special_instructions = customization["special_instructions"] or None
         old_item.quantity = old_quantity
-        old_item.subtotal = (
-            float(menu.price)
-            * old_quantity
-        )
+        old_item.subtotal = float(customization["price"]) * old_quantity
+
+        inventory_error = _reconcile_inventory_or_fail(order)
+        if inventory_error:
+            return inventory_error
 
         recalculate_order_total(
             order
@@ -489,21 +814,14 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
     Order & OrderItem DB records.
     """
     try:
-        # 1. Get or create customer record
-        customer = Customer.query.filter_by(
+        # 1. Get or create customer record within this restaurant.
+        from services.customer_service import get_or_create_customer
+        customer, _customer_created = get_or_create_customer(
+            business_id=business_id,
             phone=customer_phone,
-            business_id=business_id
-        ).first()
-
-        if not customer:
-            customer = Customer(
-                name="WhatsApp Customer",
-                phone=customer_phone,
-                language="English",
-                business_id=business_id
-            )
-            db.session.add(customer)
-            db.session.flush()
+            name="WhatsApp Customer",
+            language="English",
+        )
 
         # 2. Recalculate totals using live database prices
         final_items = []
@@ -521,8 +839,11 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
 
             quantity = int(item.get("quantity", 1))
 
-            if quantity <= 0:
-                continue
+            if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
+                return {
+                    "success": False,
+                    "message": f"Quantity must be between 1 and {MAX_ORDER_ITEM_QUANTITY}.",
+                }
 
             stock_check = check_menu_item_stock(
                 menu_id=menu_item.id,
@@ -542,13 +863,31 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
                     "inventory": stock_check,
                 }
 
-            subtotal = float(menu_item.price) * quantity
+            customization = validate_requested_customizations(
+                menu_item,
+                requested_modifiers=item.get("modifiers"),
+                special_instructions=item.get("special_instructions"),
+            )
+            if customization["unmatched"]:
+                return {
+                    "success": False,
+                    "message": (
+                        "These add-ons or instructions could not be validated: "
+                        + ", ".join(customization["unmatched"])
+                    ),
+                }
+
+            unit_price = float(customization["price"])
+            subtotal = unit_price * quantity
 
             final_items.append({
                 "name": menu_item.name,
                 "quantity": quantity,
-                "price": float(menu_item.price),
-                "subtotal": subtotal
+                "price": unit_price,
+                "base_price": float(customization["base_price"]),
+                "modifiers": customization["modifiers"],
+                "special_instructions": customization["special_instructions"],
+                "subtotal": subtotal,
             })
 
             total_price += subtotal
@@ -560,7 +899,8 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
                 "message": "Items are no longer available in the menu."
             }
 
-        # 4. Create the primary Order
+        # 4. Create the primary Order with tenant-specific tax/currency.
+        from services.order_pricing import apply_pricing_snapshot
         order = Order(
             customer_name=customer.name,
             customer_phone=customer.phone,
@@ -568,8 +908,9 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
             total_price=total_price,
             status="Pending",
             business_id=business_id,
-            customer_id=customer.id
+            customer_id=customer.id,
         )
+        pricing = apply_pricing_snapshot(order, total_price)
 
         db.session.add(order)
         db.session.flush()
@@ -581,7 +922,10 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
                 quantity=item["quantity"],
                 price=item["price"],
                 subtotal=item["subtotal"],
-                order_id=order.id
+                base_price=item.get("base_price", item["price"]),
+                modifiers_json=json.dumps(item.get("modifiers") or [], ensure_ascii=False),
+                special_instructions=item.get("special_instructions") or None,
+                order_id=order.id,
             )
 
             db.session.add(order_item)
@@ -592,11 +936,15 @@ def confirm_pending_order(business_id: int, customer_phone: str, draft_items: li
         return {
             "success": True,
             "order_id": order.id,
-            "total_price": total_price,
+            "total_price": pricing["total_price"],
+            "items_subtotal": pricing["items_subtotal"],
+            "tax_amount": pricing["tax_amount"],
+            "tax_rate": pricing["tax_rate"],
+            "currency": pricing["currency_symbol"],
             "items": final_items,
             "message": (
                 f"Order #{order.id} confirmed successfully "
-                f"for {total_price} FCFA."
+                f"for {pricing['total_price']} {pricing['currency_symbol']}."
             )
         }
 

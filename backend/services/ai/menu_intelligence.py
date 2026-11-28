@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from difflib import SequenceMatcher
 
 from sqlalchemy.orm import load_only
@@ -6,6 +7,7 @@ from sqlalchemy.orm import load_only
 from models.menu import Menu
 from models.customer_preference import CustomerPreference
 from services.inventory import filter_inventory_available_menu_items
+from services.business_config import get_business_currency_symbol
 
 
 # ==========================
@@ -21,6 +23,13 @@ def normalize_text(text):
         return ""
 
     text = str(text).lower().strip()
+
+    # Treat accented and unaccented French input as equivalent.
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(
+        char for char in text
+        if not unicodedata.combining(char)
+    )
 
     text = re.sub(
         r"[^\w\s]",
@@ -60,6 +69,71 @@ def clean_query(query):
     ]
 
     return " ".join(filtered) if filtered else query
+
+
+# ==========================
+# MENU QUERY PREPARATION
+# ==========================
+
+MENU_QUERY_STOPWORDS = {
+    # English request wording.
+    "what", "whats", "is", "are", "in", "on", "the", "a", "an",
+    "of", "and", "or", "for", "how", "much", "does", "do", "you",
+    "have", "your", "can", "could", "would", "i", "see", "show",
+    "me", "please", "tell", "give", "send", "about", "it", "cost",
+    "price", "prices", "item", "items", "ingredient", "ingredients",
+    "contain", "contains", "made", "there", "any", "available",
+    "options", "option", "menu", "this", "that", "from", "like",
+    "know", "which", "dish", "dishes", "add", "added", "adding",
+    "ajoute", "ajoutez", "ajouter", "ajoutons", "commander", "commande",
+    "commandez", "commandons", "svp", "stp", "please",
+    # French request wording (normalize_text removes accents first).
+    "combien", "coute", "coutent", "quel", "quelle", "quels",
+    "quelles", "est", "sont", "le", "la", "les", "de", "du",
+    "des", "un", "une", "dans", "et", "a", "au", "aux", "je",
+    "veux", "voudrais", "voir", "montre", "montrez", "moi",
+    "vous", "avez", "proposez", "prix", "tarif", "tarifs",
+    "article", "plat", "plats", "ingredient", "ingredients",
+    "contient", "compose", "composition", "ce", "cet", "cette",
+    "ces", "que",
+}
+
+
+def prepare_menu_search_query(query):
+    """
+    Remove conversational wording before ranking menu items.
+
+    This preserves item/category terms while making English and French
+    questions comparable to the bilingual menu names.
+    """
+    normalized = normalize_text(query)
+
+    if not normalized:
+        return ""
+
+    terms = [
+        term
+        for term in normalized.split()
+        if term not in MENU_QUERY_STOPWORDS and not term.isdigit()
+    ]
+
+    # A broad category word should not drown out a named product.
+    # Keep the category when it is the whole query ("boissons"), but
+    # remove it when a more specific product phrase is also present.
+    generic_category_terms = {
+        "drink", "drinks", "beverage", "beverages",
+        "boisson", "boissons", "food", "foods", "item", "items",
+        "plat", "plats", "produit", "produits",
+    }
+    if len(terms) > 1:
+        specific_terms = [
+            term for term in terms
+            if term not in generic_category_terms
+        ]
+        if specific_terms:
+            terms = specific_terms
+
+    return " ".join(terms) or normalized
 
 
 # ==========================
@@ -338,6 +412,8 @@ def search_menu(
     if not menu_items:
         return []
 
+    currency_symbol = get_business_currency_symbol(business_id)
+
     cleaned_query = clean_query(
         query
     )
@@ -369,7 +445,7 @@ def search_menu(
             "price": float(
                 item.price or 0
             ),
-            "currency": "FCFA",
+            "currency": currency_symbol,
             "score": round(
                 score,
                 3,
@@ -685,6 +761,8 @@ def recommend_menu(
     if not menu_items:
         return []
 
+    currency_symbol = get_business_currency_symbol(business_id)
+
     # ========================================================
     # LIVE INVENTORY FILTER
     # ========================================================
@@ -858,7 +936,7 @@ def recommend_menu(
                     "price": float(
                         menu_item.price or 0
                     ),
-                    "currency": "FCFA",
+                    "currency": currency_symbol,
                     "score": round(
                         combined_score,
                         3,
@@ -920,7 +998,24 @@ def recommend_menu(
 
     scored_items = []
 
+    # An explicit dislike is a hard exclusion for unsolicited
+    # recommendations. A direct customer query still takes priority above.
+    disliked_preferences = [
+        preference
+        for preference in preferences
+        if preference.preference_type == "explicit_dislike"
+    ]
+
     for position, item in enumerate(menu_items):
+
+        if any(
+            preference_matches_menu(
+                preference.preference_value,
+                item,
+            )
+            for preference in disliked_preferences
+        ):
+            continue
 
         text = item_text(item)
         score = 1.0
@@ -1057,7 +1152,7 @@ def recommend_menu(
             "price": float(
                 item.price
             ),
-            "currency": "FCFA",
+            "currency": currency_symbol,
             "score": round(
                 score,
                 3,

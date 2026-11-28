@@ -61,9 +61,35 @@
                     ✨ AI Order
                 </a>
 
+                <a
+                    href="/business/{{ business.id }}/inbox"
+                    class="dashboard-action"
+                >
+                    Human inbox
+                </a>
+
             </div>
 
         </div>
+
+        <!-- LIVE ORDER DESK -->
+        <section class="live-order-desk" id="live-order-desk" aria-live="polite" aria-label="Live order desk">
+            <div class="live-order-desk-heading">
+                <div>
+                    <div class="live-order-desk-eyebrow">LIVE OPERATIONS</div>
+                    <h2>Live Order Desk</h2>
+                    <p>New orders stay here until a team member acknowledges them.</p>
+                </div>
+                <div class="live-order-desk-controls">
+                    <span class="live-order-count" id="live-order-count">Checking…</span>
+                    <button type="button" id="enable-order-alert-sound" class="live-order-sound-button">Enable alert sound</button>
+                </div>
+            </div>
+            <div class="live-order-alert-list" id="live-order-alert-list">
+                <div class="live-order-empty">Checking for new orders…</div>
+            </div>
+            <div class="live-order-desk-footnote" id="live-order-desk-status">Updates automatically · alerts repeat every 15 seconds until acknowledged</div>
+        </section>
 
         <!-- KPI CARDS -->
 
@@ -80,7 +106,7 @@
                 </div>
 
                 <div class="analytics-meta">
-                    FCFA • excluding cancelled orders
+                    {{ currency }} • excluding cancelled orders
                 </div>
 
             </div>
@@ -128,7 +154,7 @@
                 </div>
 
                 <div class="analytics-meta">
-                    FCFA per order
+                    {{ currency }} per order
                 </div>
 
             </div>
@@ -436,7 +462,7 @@
                         <div class="product-revenue">
 
                             {{ "{:,.0f}".format(item["revenue"]) }}
-                            FCFA
+                            {{ currency }}
 
                         </div>
 
@@ -497,7 +523,7 @@
 
                         <strong>
                             {{ "{:,.0f}".format(order.total_price) }}
-                            FCFA
+                            {{ currency }}
                         </strong>
 
                         <span>
@@ -711,7 +737,7 @@
 
                             <td>
                                 {{ "{:,.0f}".format(item.price) }}
-                                FCFA
+                                {{ currency }}
                             </td>
 
                             <td>
@@ -742,13 +768,15 @@
                                     Edit
                                 </a>
 
-                                <a
-                                    href="/menu/{{ item.id }}/delete"
-                                    class="dashboard-action"
-                                    onclick="return confirm('Delete this menu item?')"
+                                <form
+                                    method="POST"
+                                    action="{{ url_for('delete_menu', menu_id=item.id) }}"
+                                    style="display:inline;"
+                                    onsubmit="return confirm('Delete this menu item?')"
                                 >
-                                    Delete
-                                </a>
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="dashboard-action">Delete</button>
+                                </form>
 
                             </td>
 
@@ -807,4 +835,182 @@
 
 </div>
 
+{% endblock %}
+
+{% block extra_css %}
+<style>
+.live-order-desk{margin:0 0 28px;padding:22px;border:1px solid rgba(15,23,42,.10);border-radius:20px;background:linear-gradient(135deg,rgba(255,255,255,.98),rgba(248,250,252,.96));box-shadow:0 12px 32px rgba(15,23,42,.06)}
+.live-order-desk-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+.live-order-desk-eyebrow{font-size:10px;letter-spacing:.14em;font-weight:800;color:#64748b}
+.live-order-desk-heading h2{margin:5px 0;font-size:20px;font-weight:800;color:#0f172a}
+.live-order-desk-heading p{margin:0;color:#64748b;font-size:13px}
+.live-order-desk-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.live-order-count{font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border-radius:999px;padding:8px 12px}
+.live-order-sound-button,.live-order-ack-button{border:0;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer}
+.live-order-sound-button{background:#0f172a;color:#fff}
+.live-order-sound-button:disabled,.live-order-ack-button:disabled{opacity:.55;cursor:wait}
+.live-order-alert-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.live-order-alert{border:1px solid #fed7aa;background:#fff7ed;border-radius:14px;padding:15px;display:flex;flex-direction:column;gap:8px}
+.live-order-alert-title{font-size:14px;font-weight:800;color:#7c2d12}
+.live-order-alert-meta{font-size:12px;color:#475569;line-height:1.5;overflow-wrap:anywhere}
+.live-order-alert-total{font-size:17px;font-weight:900;color:#0f172a}
+.live-order-ack-button{align-self:flex-start;background:#c2410c;color:#fff;margin-top:3px}
+.live-order-empty{padding:18px;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;font-size:13px}
+.live-order-desk-footnote{margin-top:12px;font-size:11px;color:#94a3b8}
+@media(max-width:640px){.live-order-desk{padding:16px}.live-order-desk-heading{align-items:flex-start}.live-order-desk-controls{width:100%;justify-content:space-between}}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const businessId = {{ business.id|tojson }};
+    const alertsUrl = `/api/business/${businessId}/live-order-alerts`;
+    const list = document.getElementById("live-order-alert-list");
+    const count = document.getElementById("live-order-count");
+    const status = document.getElementById("live-order-desk-status");
+    const soundButton = document.getElementById("enable-order-alert-sound");
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const soundKey = `elyro:live-order-last-sound:${businessId}`;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    let audioContext = null;
+    let soundEnabled = false;
+    let lastLocalSoundAt = 0;
+    let lastRendered = "";
+    let currentOrders = [];
+    let polling = false;
+
+    function playThreePings() {
+        if (!audioContext || !soundEnabled) return;
+        const now = Date.now();
+        let lastSharedSoundAt = 0;
+        try { lastSharedSoundAt = Number(localStorage.getItem(soundKey) || 0); } catch (_) {}
+        if (now - Math.max(lastLocalSoundAt, lastSharedSoundAt) < 15000) return;
+        lastLocalSoundAt = now;
+        try { localStorage.setItem(soundKey, String(now)); } catch (_) {}
+
+        const start = audioContext.currentTime + 0.02;
+        [880, 988, 880].forEach((frequency, index) => {
+            const at = start + index * 0.27;
+            const oscillator = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            oscillator.type = "sine";
+            oscillator.frequency.setValueAtTime(frequency, at);
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(0.20, at + 0.018);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.17);
+            oscillator.connect(gain);
+            gain.connect(audioContext.destination);
+            oscillator.start(at);
+            oscillator.stop(at + 0.19);
+        });
+    }
+
+    function renderOrders(orders) {
+        const renderKey = JSON.stringify(orders);
+        if (renderKey === lastRendered) return;
+        lastRendered = renderKey;
+        list.replaceChildren();
+
+        if (!orders.length) {
+            const empty = document.createElement("div");
+            empty.className = "live-order-empty";
+            empty.textContent = "No new orders waiting for acknowledgement.";
+            list.appendChild(empty);
+            return;
+        }
+
+        orders.forEach(order => {
+            const card = document.createElement("article");
+            card.className = "live-order-alert";
+
+            const title = document.createElement("div");
+            title.className = "live-order-alert-title";
+            title.textContent = `New order #${order.id}`;
+
+            const customer = document.createElement("div");
+            customer.className = "live-order-alert-meta";
+            customer.textContent = `${order.customer_name} · ${order.customer_phone}`;
+
+            const total = document.createElement("div");
+            total.className = "live-order-alert-total";
+            const amount = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(Number(order.total_price || 0));
+            total.textContent = `${amount} ${order.currency || ""}`.trim();
+
+            const details = document.createElement("div");
+            details.className = "live-order-alert-meta";
+            const received = order.created_at ? new Date(order.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "just now";
+            const deliveryMeta = order.delivery_zone ? ` · ${order.delivery_zone}` : "";
+            const feeMeta = Number(order.delivery_fee || 0) > 0 ? ` · Fee ${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(Number(order.delivery_fee))} ${order.currency || ""}` : "";
+            const prepMeta = order.estimated_prep_time_minutes ? ` · Prep ${order.estimated_prep_time_minutes} min` : "";
+            details.textContent = `${order.fulfillment_type || "Fulfilment not set"}${deliveryMeta}${feeMeta}${prepMeta} · Received ${received}`;
+
+            const acknowledge = document.createElement("button");
+            acknowledge.type = "button";
+            acknowledge.className = "live-order-ack-button";
+            acknowledge.textContent = "Acknowledge order";
+            acknowledge.addEventListener("click", async () => {
+                acknowledge.disabled = true;
+                acknowledge.textContent = "Saving…";
+                try {
+                    const response = await fetch(`/api/business/${businessId}/orders/${order.id}/acknowledge`, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "X-CSRFToken": csrfToken, "Accept": "application/json" }
+                    });
+                    const result = await response.json();
+                    if (!response.ok || !result.success) throw new Error(result.error || "Could not acknowledge order");
+                    await refreshAlerts();
+                } catch (error) {
+                    acknowledge.disabled = false;
+                    acknowledge.textContent = "Try acknowledgement again";
+                    status.textContent = error.message || "Acknowledgement failed. Please retry.";
+                }
+            });
+
+            card.append(title, customer, total, details, acknowledge);
+            list.appendChild(card);
+        });
+    }
+
+    async function refreshAlerts() {
+        if (polling) return;
+        polling = true;
+        try {
+            const response = await fetch(alertsUrl, { credentials: "same-origin", headers: { "Accept": "application/json" }, cache: "no-store" });
+            const result = await response.json();
+            if (!response.ok || !result.success) throw new Error(result.error || "Live order updates unavailable");
+            currentOrders = Array.isArray(result.orders) ? result.orders : [];
+            count.textContent = currentOrders.length === 1 ? "1 waiting" : `${currentOrders.length} waiting`;
+            status.textContent = "Live updates active · sound repeats every 15 seconds until acknowledged";
+            renderOrders(currentOrders);
+            if (currentOrders.length) playThreePings();
+        } catch (error) {
+            status.textContent = "Live order connection interrupted · retrying automatically";
+        } finally {
+            polling = false;
+        }
+    }
+
+    soundButton.addEventListener("click", async () => {
+        if (!AudioContextClass) {
+            status.textContent = "This browser does not support alert audio.";
+            return;
+        }
+        try {
+            audioContext = audioContext || new AudioContextClass();
+            await audioContext.resume();
+            soundEnabled = true;
+            soundButton.textContent = "Alert sound enabled";
+            soundButton.disabled = true;
+            if (currentOrders.length) playThreePings();
+        } catch (_) {
+            status.textContent = "Could not enable alert audio in this browser.";
+        }
+    });
+
+    refreshAlerts();
+    window.setInterval(refreshAlerts, 5000);
+})();
+</script>
 {% endblock %}

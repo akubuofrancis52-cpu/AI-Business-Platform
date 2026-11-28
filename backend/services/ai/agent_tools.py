@@ -1,4 +1,20 @@
+from sqlalchemy.exc import IntegrityError
+from services.business_config import get_business_currency_symbol
+from services.customer_service import get_or_create_customer
+from services.order_pricing import (
+    apply_pricing_snapshot,
+    calculate_totals,
+    get_pricing_snapshot,
+    pricing_snapshot_from_record,
+)
+
+from services.ai.execution_context import (
+    order_mutations_enabled,
+    order_mutations_blocked_result,
+)
+import re
 import json
+import unicodedata
 
 from database.db import db
 
@@ -7,9 +23,17 @@ from models.order import Order
 from models.order_item import OrderItem
 from models.pending_order import PendingOrder
 
-from services.ai.menu_intelligence import search_menu
+from services.ai.menu_intelligence import (
+    get_menu_items,
+    search_menu,
+    prepare_menu_search_query,
+)
 from services.ai.order_extractor import extract_order
 from services.ai.order_modifier import interpret_order_request
+from services.ai.menu_customizations import (
+    MAX_ORDER_ITEM_QUANTITY,
+    validate_requested_customizations,
+)
 from services.ai.order_executor import execute_order_action
 
 from services.inventory import (
@@ -17,6 +41,8 @@ from services.inventory import (
     reserve_inventory_for_order,
     consume_inventory_for_order,
 )
+
+from services.order_lifecycle import transition_order
 
 from services.payments.paydunya import (
     create_checkout_invoice,
@@ -55,24 +81,250 @@ def get_customer(business_id, phone):
 # MENU SEARCH
 # ============================================================
 
+def _normalize_menu_browse_text(value):
+    """Normalize menu/category text, including French accents."""
+    value = unicodedata.normalize(
+        "NFKD",
+        str(value or "").lower(),
+    )
+    value = "".join(
+        char for char in value
+        if not unicodedata.combining(char)
+    )
+    value = re.sub(r"[^a-z0-9\s]", " ", value)
+    return " ".join(value.split())
+
+
+def _menu_phrase_in_text(phrase, text):
+    phrase = _normalize_menu_browse_text(phrase)
+    text = _normalize_menu_browse_text(text)
+
+    if not phrase or not text:
+        return False
+
+    return re.search(
+        r"(?<![a-z0-9])" + re.escape(phrase) + r"(?![a-z0-9])",
+        text,
+    ) is not None
+
+
+def _matching_menu_categories(query, category_names):
+    """
+    Resolve an explicitly requested menu category.
+
+    Returns category labels only; callers decide whether to show
+    a category's items or ask the customer to choose a subcategory.
+    """
+    normalized_query = _normalize_menu_browse_text(query)
+
+    alias_groups = {
+        "pizza": ("pizza",),
+        "pizzas": ("pizza",),
+        "burger": ("burger",),
+        "burgers": ("burger",),
+        "salad": ("salad", "salade", "cold starter", "cold starters", "entree froide", "entrees froides"),
+        "salads": ("salad", "salade", "cold starter", "cold starters", "entree froide", "entrees froides"),
+        "salade": ("salad", "salade", "cold starter", "cold starters", "entree froide", "entrees froides"),
+        "salades": ("salad", "salade", "cold starter", "cold starters", "entree froide", "entrees froides"),
+        "sandwich": ("sandwich",),
+        "sandwiches": ("sandwich",),
+        "sandwichs": ("sandwich",),
+        "pasta": ("pasta", "pate"),
+        "pates": ("pasta", "pate"),
+        "seafood": ("seafood", "fruit de mer"),
+        "drinks": (
+            "drink", "beverage", "boisson", "boissons", "cocktail", "cocktails",
+            "juice", "juices", "jus", "beer", "biere", "wine", "vin",
+            "spirit", "spirits", "alcool", "champagne",
+        ),
+        "drink": (
+            "drink", "beverage", "boisson", "boissons", "cocktail", "cocktails",
+            "juice", "juices", "jus", "beer", "biere", "wine", "vin",
+            "spirit", "spirits", "alcool", "champagne",
+        ),
+        "boisson": (
+            "drink", "beverage", "boisson", "boissons", "cocktail", "cocktails",
+            "juice", "juices", "jus", "beer", "biere", "wine", "vin",
+            "spirit", "spirits", "alcool", "champagne",
+        ),
+        "boissons": (
+            "drink", "beverage", "boisson", "boissons", "cocktail", "cocktails",
+            "juice", "juices", "jus", "beer", "biere", "wine", "vin",
+            "spirit", "spirits", "alcool", "champagne",
+        ),
+        "cocktails": ("cocktail", "cocktails"),
+        "jus": ("juice", "juices", "jus"),
+        "dessert": (
+            "dessert", "glace", "ice cream", "gelato",
+            "pastry", "pastries", "patisserie", "patisseries",
+            "cake", "cakes", "gateau", "gateaux", "tart", "mousse", "mousses",
+        ),
+        "desserts": (
+            "dessert", "glace", "ice cream", "gelato",
+            "pastry", "pastries", "patisserie", "patisseries",
+            "cake", "cakes", "gateau", "gateaux", "tart", "mousse", "mousses",
+        ),
+        "ice cream": ("ice cream", "glace", "gelato"),
+        "glace": ("ice cream", "glace", "gelato"),
+        "glaces": ("ice cream", "glace", "gelato"),
+        "starter": ("starter", "entree"),
+        "starters": ("starter", "entree"),
+        "entree": ("starter", "entree"),
+        "entrees": ("starter", "entree"),
+        "breakfast": ("breakfast", "petit dejeuner"),
+        "petit dejeuner": ("breakfast", "petit dejeuner"),
+        "main dishes": ("main dish", "plat"),
+        "plats": ("main dish", "plat"),
+        "snacks": ("snack", "bouchee", "bite"),
+        "bouchees": ("snack", "bouchee", "bite"),
+    }
+
+    matched = []
+
+    for category in category_names:
+        normalized_category = _normalize_menu_browse_text(category)
+        parts = [
+            _normalize_menu_browse_text(part)
+            for part in str(category).split("/")
+        ]
+
+        # A full category label or one of its bilingual names.
+        if any(
+            _menu_phrase_in_text(part, normalized_query)
+            for part in parts
+            if part
+        ):
+            matched.append(category)
+            continue
+
+        # Short category aliases such as "drinks" or "desserts"
+        # can intentionally map to several subcategories.
+        for alias, category_terms in alias_groups.items():
+            if not _menu_phrase_in_text(alias, normalized_query):
+                continue
+
+            if any(
+                _menu_phrase_in_text(term, normalized_category)
+                for term in category_terms
+            ):
+                matched.append(category)
+                break
+
+    return sorted(set(matched))
+
+
 def tool_search_menu(business_id, query):
+    """
+    Search the menu without returning the entire restaurant catalogue.
 
-    query_text = str(
-        query or ""
-    ).strip().lower()
+    A general menu request returns category names only. Explicit category
+    browsing returns that category's items. A specific item query remains
+    a focused, ranked search.
+    """
+    query_text = str(query or "").strip()
+    normalized_query = _normalize_menu_browse_text(query_text)
 
-    # ========================================================
-    # FULL MENU REQUEST
-    # ========================================================
+    menu_items = get_menu_items(business_id)
+    menu_items = filter_inventory_available_menu_items(
+        menu_items,
+        quantity=1,
+    )
 
-    # ========================================================
-    # FULL MENU DETECTION — MULTILINGUAL
-    # ========================================================
+    category_names = sorted({
+        str(item.category or "Other").strip()
+        for item in menu_items
+        if str(item.category or "").strip()
+    })
 
-    full_menu_phrases = (
+    matching_categories = _matching_menu_categories(
+        normalized_query,
+        category_names,
+    )
+
+    browse_intent_phrases = (
         # English
+        "show", "see", "view", "list", "browse", "available",
+        "options", "do you have", "what do you have",
+        "what are your", "what kinds", "how much are",
+        "price of", "prices for", "menu",
+        # French
+        "voir", "montre", "montrez", "liste", "disponible",
+        "quels", "quelles", "avez vous", "proposez",
+        "quels sont", "menu",
+    )
+
+    category_parts = {
+        _normalize_menu_browse_text(part)
+        for category in category_names
+        for part in str(category).split("/")
+        if _normalize_menu_browse_text(part)
+    }
+
+    alias_only_query = normalized_query in category_parts or any(
+        normalized_query == alias
+        for alias in (
+            "pizza", "pizzas", "burger", "burgers",
+            "salad", "salads", "salade", "salades", "drink", "drinks",
+            "boisson", "boissons", "cocktails", "jus",
+            "sandwich", "sandwiches", "sandwichs",
+            "pasta", "pates", "seafood", "drinks", "boissons",
+            "dessert", "desserts", "ice cream", "glace", "glaces",
+            "starter", "starters", "entree", "entrees",
+            "breakfast", "petit dejeuner", "main dishes", "plats",
+            "snacks", "bouchees",
+        )
+    )
+
+    has_category_browse_intent = (
+        alias_only_query
+        or any(
+            _menu_phrase_in_text(phrase, normalized_query)
+            for phrase in browse_intent_phrases
+        )
+    )
+
+    # Category matching must run before generic "menu" detection so
+    # "show me the pizza menu" opens only the pizza category.
+    if matching_categories and has_category_browse_intent:
+        if len(matching_categories) > 1:
+            return {
+                "success": True,
+                "results": [],
+                "category_overview": True,
+                "categories": matching_categories,
+            }
+
+        selected_category = matching_categories[0]
+        results = []
+        currency_symbol = get_business_currency_symbol(business_id)
+
+        for item in menu_items:
+            item_category = str(item.category or "Other").strip()
+            if item_category != selected_category:
+                continue
+
+            results.append({
+                "id": item.id,
+                "name": item.name,
+                "description": item.description or "",
+                "category": item_category,
+                "price": float(item.price or 0),
+                "currency": currency_symbol,
+            })
+
+        return {
+            "success": True,
+            "results": results,
+            "category_browse": True,
+            "selected_category": selected_category,
+            "full_menu": False,
+        }
+
+    full_menu_phrases = {
         "menu",
+        "full menu",
         "show menu",
+        "show me menu",
         "show me the menu",
         "show me your menu",
         "send me the menu",
@@ -80,293 +332,109 @@ def tool_search_menu(business_id, query):
         "give me the menu",
         "give me your menu",
         "view menu",
+        "view the menu",
         "see menu",
         "see the menu",
+        "list menu",
+        "list the menu",
+        "available menu",
         "what is on the menu",
-        "what's on the menu",
         "whats on the menu",
         "what do you have",
         "what do you guys have",
         "what food do you have",
         "what foods do you have",
-        "what food do you guys have",
-        "what foods do you guys have",
         "what do you serve",
-        "list menu",
-        "list the menu",
-        "available menu",
-        "full menu",
-
-        # French
-        "menu",
         "voir le menu",
         "voir votre menu",
-        "voir ton menu",
         "je peux voir le menu",
-        "je peux voir votre menu",
-        "je peux voir ton menu",
-        "puis je voir le menu",
-        "puis-je voir le menu",
-        "montrez moi le menu",
-        "montrez-moi le menu",
-        "montre moi le menu",
-        "montre-moi le menu",
-        "montrez votre menu",
-        "montre votre menu",
-        "donnez moi le menu",
-        "donnez-moi le menu",
-        "donnez votre menu",
-        "quel est le menu",
-        "qu est ce qu il y a au menu",
-        "qu'est ce qu'il y a au menu",
-        "qu'est-ce qu'il y a au menu",
-        "que proposez vous",
-        "que proposez-vous",
-        "qu est ce que vous avez",
-        "qu'est-ce que vous avez",
-        "que servez vous",
-        "que servez-vous",
         "je voudrais voir le menu",
         "je veux voir le menu",
+        "montrez moi le menu",
+        "montrez moi votre menu",
+        "montre moi le menu",
+        "montre moi votre menu",
+        "donnez moi le menu",
+        "donnez moi votre menu",
+        "quel est le menu",
+        "que proposez vous",
+        "que servez vous",
+    }
 
-        # Spanish
-        "ver el menu",
-        "ver su menu",
-        "puedo ver el menu",
-        "puedo ver su menu",
-        "muestreme el menu",
-        "muéstrame el menú",
-        "dame el menu",
-        "dame el menú",
-        "cual es el menu",
-        "cuál es el menú",
-        "que tienen",
-        "qué tienen",
-
-        # Portuguese
-        "ver o menu",
-        "ver seu menu",
-        "posso ver o menu",
-        "posso ver seu menu",
-        "mostre o menu",
-        "mostre-me o menu",
-        "me mostre o menu",
-        "me dê o menu",
-        "me de o menu",
-        "qual é o menu",
-        "o que vocês têm",
-        "o que voces tem",
-
-        # German
-        "zeig mir das menü",
-        "zeige mir das menü",
-        "kann ich das menü sehen",
-        "kann ich eure speisekarte sehen",
-        "was habt ihr",
-        "was gibt es auf der speisekarte",
-
-        # Italian
-        "mostrami il menu",
-        "fammi vedere il menu",
-        "posso vedere il menu",
-        "qual è il menu",
-        "cosa avete",
-        "cosa avete nel menu",
-
-        # Swahili
-        "onyesha menyu",
-        "nionyeshe menyu",
-        "naweza kuona menyu",
-        "naweza kuona menu",
-        "nipe menyu",
-        "mna nini",
-    )
-
-    # Normalize punctuation before checking.
-    menu_query = (
-        query_text
-        .lower()
-        .replace("?", "")
-        .replace("!", "")
-        .replace(".", "")
-        .replace(",", "")
-        .replace(";", "")
-        .replace(":", "")
-        .replace("’", "'")
-        .replace("-", " ")
-        .strip()
-    )
-
-    # Collapse repeated whitespace after punctuation cleanup.
-    menu_query = " ".join(
-        menu_query.split()
-    )
-
-    # ========================================================
-    # ROBUST MULTILINGUAL FULL MENU DETECTION
-    # ========================================================
-
-    menu_words = (
-        "menu",
-        "menú",
-        "menü",
-        "menyu",
-    )
-
-    full_menu_intent_phrases = (
-        # English
-        "show me",
-        "show your",
-        "send me",
-        "give me",
-        "see",
-        "view",
-        "list",
-        "what is on",
-        "what do you have",
-        "what do you guys have",
-        "what food do you have",
-        "what foods do you have",
-        "what food do you guys have",
-        "what foods do you guys have",
-        "what do you serve",
-
-        # French
-        "je peux voir",
-        "je veux voir",
-        "je voudrais voir",
-        "puis je voir",
-        "puis-je voir",
-        "montre moi",
-        "montre-moi",
-        "montrez moi",
-        "montrez-moi",
-        "donne moi",
-        "donne-moi",
-        "donnez moi",
-        "donnez-moi",
-        "voir",
-        "quel est",
-        "qu est ce qu il y a",
-        "qu'est-ce qu'il y a",
-
-        # Spanish
-        "puedo ver",
-        "quiero ver",
-        "muéstrame",
-        "muestrame",
-        "dame",
-        "ver",
-
-        # Portuguese
-        "posso ver",
-        "quero ver",
-        "mostre",
-        "mostre-me",
-        "me mostre",
-        "me dê",
-        "me de",
-
-        # Italian
-        "posso vedere",
-        "voglio vedere",
-        "mostrami",
-        "fammi vedere",
-
-        # German
-        "kann ich",
-        "zeig mir",
-        "zeige mir",
-        "was gibt es",
-    )
-
-    # If the customer explicitly mentions the menu together
-    # with a request to see/show/list it, return the full menu.
     has_menu_word = any(
-        word in menu_query
-        for word in menu_words
+        _menu_phrase_in_text(word, normalized_query)
+        for word in ("menu", "menú", "menü", "menyu")
     )
 
-    has_full_menu_intent = any(
-        phrase in menu_query
-        for phrase in full_menu_intent_phrases
-    )
-
-    is_full_menu = (
-        menu_query in full_menu_phrases
-        or has_full_menu_intent
-        or (
-            has_menu_word
-            and has_full_menu_intent
+    generic_menu_intent = any(
+        _menu_phrase_in_text(phrase, normalized_query)
+        for phrase in (
+            "what do you have",
+            "what do you guys have",
+            "what food do you have",
+            "what foods do you have",
+            "what do you serve",
+            "que proposez vous",
+            "que servez vous",
         )
     )
-    
-    if is_full_menu:
 
-        from services.ai.menu_intelligence import (
-            get_menu_items
-        )
-
-        menu_items = get_menu_items(
-            business_id
-        )
-
-        menu_items = filter_inventory_available_menu_items(
-            menu_items,
-            quantity=1,
-        )
-
-        results = []
-
-        for item in menu_items:
-
-            results.append({
-                "id": item.id,
-                "name": item.name,
-                "description": (
-                    item.description
-                    or ""
-                ),
-                "category": (
-                    item.category
-                    or "Other"
-                ),
-                "price": float(
-                    item.price
-                ),
-                "currency": "FCFA"
-            })
-
+    if (
+        normalized_query in full_menu_phrases
+        or has_menu_word
+        or generic_menu_intent
+    ):
         return {
             "success": True,
-            "results": results,
-            "full_menu": True
+            "results": [],
+            "category_overview": True,
+            "categories": category_names,
         }
 
-    # ========================================================
-    # NORMAL MENU SEARCH
-    # ========================================================
-
-    menu_items = get_menu_items(
-        business_id
-    )
-
-    menu_items = filter_inventory_available_menu_items(
-        menu_items,
-        quantity=1,
-    )
+    # A specific dish lookup is ranked and capped. Remove request
+    # wording first so the scorer compares actual dish terms, and
+    # discard weak fuzzy matches before returning customer-facing data.
+    prepared_query = prepare_menu_search_query(query_text)
 
     results = search_menu(
         business_id,
-        query,
-        limit=5,
+        prepared_query,
+        limit=8,
         menu_items=menu_items,
     )
+
+    results = [
+        item
+        for item in results
+        if float(item.get("score") or 0) >= 0.50
+    ]
+
+    if results:
+        normalized_item_query = _normalize_menu_browse_text(prepared_query)
+        direct_name_results = [
+            item
+            for item in results
+            if normalized_item_query
+            and (
+                _menu_phrase_in_text(
+                    normalized_item_query,
+                    _normalize_menu_browse_text(item.get("name", "")),
+                )
+                or _menu_phrase_in_text(
+                    _normalize_menu_browse_text(item.get("name", "")),
+                    normalized_item_query,
+                )
+            )
+        ]
+
+        if direct_name_results:
+            results = direct_name_results
 
     return {
         "success": True,
         "results": results,
-        "full_menu": False
+        "category_browse": False,
+        "full_menu": False,
     }
 
 
@@ -392,11 +460,12 @@ def get_active_order(business_id, phone):
         Order.customer_id == customer.id,
         Order.status.in_([
             "Pending",
+            "Accepted",
             "Preparing"
         ])
     ).order_by(
         Order.id.desc()
-    ).first()
+    ).with_for_update().first()
 
     if not order:
         return {
@@ -467,7 +536,17 @@ def get_pending_order(
             PendingOrder.id,
             PendingOrder.items_json,
             PendingOrder.total_price,
+            PendingOrder.items_subtotal,
+            PendingOrder.tax_amount,
+            PendingOrder.tax_rate,
+            PendingOrder.tax_enabled,
+            PendingOrder.tax_inclusive,
+            PendingOrder.currency_code,
+            PendingOrder.currency_symbol,
             PendingOrder.status,
+            PendingOrder.fulfillment_type,
+            PendingOrder.delivery_address,
+            PendingOrder.delivery_instructions,
         )
         .filter(
             PendingOrder.business_id == business_id,
@@ -507,10 +586,18 @@ def get_pending_order(
         "preview": {
             "id": preview.id,
             "items": items,
-            "total": float(
-                preview.total_price or 0
-            ),
+            "total": float(preview.total_price or 0),
+            "items_subtotal": float(preview.items_subtotal or 0),
+            "tax_amount": float(preview.tax_amount or 0),
+            "tax_rate": float(preview.tax_rate or 0),
+            "tax_enabled": bool(preview.tax_enabled),
+            "tax_inclusive": bool(preview.tax_inclusive),
+            "currency": preview.currency_symbol or get_business_currency_symbol(business_id),
+            "currency_code": preview.currency_code,
             "status": preview.status,
+            "fulfillment_type": preview.fulfillment_type,
+            "delivery_address": preview.delivery_address,
+            "delivery_instructions": preview.delivery_instructions,
         },
     }
 
@@ -524,6 +611,21 @@ def create_order_preview(
     phone,
     message
 ):
+
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
+
+    from services.fulfillment_config import validate_customer_order_window
+    order_window = validate_customer_order_window(business_id)
+    if not order_window["success"]:
+        reason = order_window.get("reason")
+        if reason == "orders_paused":
+            message_text = "This restaurant is not accepting new orders right now."
+        elif reason == "outside_business_hours":
+            message_text = "This restaurant is currently outside its opening hours and cannot accept a new order."
+        else:
+            message_text = "This restaurant's opening-hours settings need attention before it can accept orders."
+        return {"success": False, "message": message_text}
 
     extracted = extract_order(
         business_id,
@@ -571,27 +673,33 @@ def create_order_preview(
             "unmatched": []
         }
 
-    customer = Customer.query.filter_by(
+    customer, _customer_created = get_or_create_customer(
         business_id=business_id,
-        phone=phone
-    ).first()
-
-    if not customer:
-
-        customer = Customer(
-            name="New Customer",
-            phone=phone,
-            language="English",
-            business_id=business_id
-        )
-
-        db.session.add(
-            customer
-        )
-
-        db.session.flush()
+        phone=phone,
+        name="New Customer",
+        language="English",
+    )
+    # Serialize concurrent preview replacement per customer on PostgreSQL.
+    customer = (
+        Customer.query
+        .filter_by(id=customer.id, business_id=business_id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if customer is None:
+        return {"success": False, "message": "Customer could not be loaded."}
 
     # --------------------------------------------------------
+    from services.turn_idempotency import claim_turn_effect
+    from services.whatsapp_lease import current_whatsapp_message_id
+    if not claim_turn_effect(current_whatsapp_message_id(), "create_order_preview"):
+        return {
+            "success": True,
+            "idempotent_replay": True,
+            "message": "I already processed that order message. Send any changes in a new message.",
+        }
+
     # Remove previous pending preview
     # --------------------------------------------------------
 
@@ -603,6 +711,9 @@ def create_order_preview(
         synchronize_session=False
     )
 
+    items_subtotal = float(extracted.get("total", 0) or 0)
+    pricing_snapshot = get_pricing_snapshot(business_id)
+
     preview = PendingOrder(
         business_id=business_id,
         customer_id=customer.id,
@@ -610,13 +721,16 @@ def create_order_preview(
             items,
             ensure_ascii=False
         ),
-        total_price=float(
-            extracted.get(
-                "total",
-                0
-            )
-        ),
-        status="pending"
+        total_price=items_subtotal,
+        status="pending",
+        fulfillment_type=None,
+        delivery_address=None,
+        delivery_instructions=None,
+    )
+    apply_pricing_snapshot(
+        preview,
+        items_subtotal,
+        snapshot=pricing_snapshot,
     )
 
     db.session.add(
@@ -630,11 +744,18 @@ def create_order_preview(
         "preview": {
             "id": preview.id,
             "items": items,
-            "total": float(
-                preview.total_price or 0
-            ),
-            "currency": "FCFA",
-            "status": "pending"
+            "total": float(preview.total_price or 0),
+            "items_subtotal": float(preview.items_subtotal or 0),
+            "tax_amount": float(preview.tax_amount or 0),
+            "tax_rate": float(preview.tax_rate or 0),
+            "tax_enabled": bool(preview.tax_enabled),
+            "tax_inclusive": bool(preview.tax_inclusive),
+            "currency": preview.currency_symbol or get_business_currency_symbol(business_id),
+            "currency_code": preview.currency_code,
+            "status": "pending",
+            "fulfillment_type": preview.fulfillment_type,
+            "delivery_address": preview.delivery_address,
+            "delivery_instructions": preview.delivery_instructions,
         },
         "message": (
             "Order preview created. "
@@ -651,6 +772,9 @@ def confirm_pending_order(
     business_id,
     phone
 ):
+
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
 
     customer = Customer.query.filter_by(
         business_id=business_id,
@@ -670,9 +794,45 @@ def confirm_pending_order(
         status="pending"
     ).order_by(
         PendingOrder.id.desc()
-    ).first()
+    ).with_for_update().first()
 
     if not preview:
+
+        confirmed_preview = PendingOrder.query.filter_by(
+            business_id=business_id,
+            customer_id=customer.id,
+            status="confirmed"
+        ).order_by(
+            PendingOrder.id.desc()
+        ).first()
+
+        if confirmed_preview:
+            existing_order = Order.query.filter_by(
+                business_id=business_id,
+                pending_order_id=confirmed_preview.id
+            ).first()
+
+            if existing_order:
+                return {
+                    "success": True,
+                    "already_confirmed": True,
+                    "order": {
+                        "id": existing_order.id,
+                        "status": existing_order.status,
+                        "payment_status": existing_order.payment_status,
+                        "total": existing_order.total_price,
+                    },
+                    "payment": {
+                        "provider": existing_order.payment_method or "PayDunya",
+                        "status": existing_order.payment_status,
+                        "checkout_url": None,
+                        "token": existing_order.payment_token,
+                    },
+                    "message": (
+                        f"Order #{existing_order.id} has already been "
+                        "confirmed. No additional order was created."
+                    ),
+                }
 
         return {
             "success": False,
@@ -681,6 +841,19 @@ def confirm_pending_order(
                 "for confirmation."
             )
         }
+
+    from services.fulfillment_config import validate_customer_order_window
+    order_window = validate_customer_order_window(business_id)
+    if not order_window["success"]:
+        reason = order_window.get("reason")
+        message_text = (
+            "This restaurant is not accepting new orders right now."
+            if reason == "orders_paused"
+            else "This restaurant is currently outside its opening hours."
+            if reason == "outside_business_hours"
+            else "This restaurant's opening-hours settings need attention."
+        )
+        return {"success": False, "message": message_text}
 
     try:
 
@@ -708,6 +881,61 @@ def confirm_pending_order(
                 "The pending order is empty."
             )
         }
+
+    # ========================================================
+    # VALIDATE FULFILLMENT BEFORE CONFIRMATION
+    # ========================================================
+
+    fulfillment_type = str(
+        preview.fulfillment_type or ""
+    ).strip().lower()
+
+    if fulfillment_type not in {
+        "delivery",
+        "pickup",
+    }:
+        return {
+            "success": False,
+            "message": (
+                "Please choose delivery or pickup "
+                "before confirming your order."
+            ),
+        }
+
+    if (
+        fulfillment_type == "delivery"
+        and not str(
+            preview.delivery_address or ""
+        ).strip()
+    ):
+        return {
+            "success": False,
+            "message": (
+                "Please provide your delivery address "
+                "before confirming your order."
+            ),
+        }
+
+    from services.fulfillment_config import validate_fulfillment
+    fulfillment_result = validate_fulfillment(
+        business_id,
+        fulfillment_type,
+        address=preview.delivery_address,
+        items_subtotal=preview.items_subtotal or preview.total_price or 0,
+    )
+    if not fulfillment_result["success"]:
+        reason = fulfillment_result.get("reason")
+        if reason == "minimum_order_not_met":
+            message = f"The minimum order is {fulfillment_result['minimum_order_amount']}."
+        elif reason == "outside_delivery_zones":
+            message = "Delivery is not available at that address. Please update the delivery address."
+        elif reason == "delivery_unavailable":
+            message = "Delivery is not currently available. Please choose pickup."
+        elif reason == "pickup_unavailable":
+            message = "Pickup is not currently available. Please choose delivery."
+        else:
+            message = "The selected fulfilment method is not available."
+        return {"success": False, "message": message}
 
     # ========================================================
     # REVALIDATE MENU
@@ -746,37 +974,47 @@ def confirm_pending_order(
             }
 
         try:
+            quantity = int(item.get("quantity", 1))
+        except (TypeError, ValueError, OverflowError):
+            return {
+                "success": False,
+                "message": f"The quantity for {menu.name} is invalid. Please review the order.",
+            }
 
-            quantity = int(
-                item.get(
-                    "quantity",
-                    1
-                )
-            )
+        if quantity < 1 or quantity > MAX_ORDER_ITEM_QUANTITY:
+            return {
+                "success": False,
+                "message": (
+                    f"Quantity for {menu.name} must be between "
+                    f"1 and {MAX_ORDER_ITEM_QUANTITY}."
+                ),
+            }
 
-        except (
-            TypeError,
-            ValueError
-        ):
-
-            quantity = 1
-
-        if quantity < 1:
-            quantity = 1
-
-        price = float(
-            menu.price or 0
+        customization = validate_requested_customizations(
+            menu,
+            requested_modifiers=item.get("modifiers"),
+            special_instructions=item.get("special_instructions"),
         )
+        if customization["unmatched"]:
+            return {
+                "success": False,
+                "message": (
+                    "One or more requested add-ons are no longer available: "
+                    + ", ".join(customization["unmatched"])
+                ),
+            }
 
-        subtotal = (
-            price * quantity
-        )
+        price = float(customization["price"])
+        subtotal = price * quantity
 
         final_items.append({
             "name": menu.name,
             "quantity": quantity,
             "price": price,
-            "subtotal": subtotal
+            "base_price": float(customization["base_price"]),
+            "modifiers": customization["modifiers"],
+            "special_instructions": customization["special_instructions"],
+            "subtotal": subtotal,
         })
 
         final_total += subtotal
@@ -797,9 +1035,7 @@ def confirm_pending_order(
 
     from models.business import Business
 
-    business = Business.query.get(
-        business_id
-    )
+    business = db.session.get(Business, business_id)
 
     if not business:
 
@@ -814,14 +1050,53 @@ def confirm_pending_order(
     # CREATE REAL ORDER
     # ========================================================
 
+    # Revalidate the policy against the current tenant configuration and
+    # final live menu subtotal immediately before order creation.
+    fulfillment_result = validate_fulfillment(
+        business_id,
+        fulfillment_type,
+        address=preview.delivery_address,
+        items_subtotal=final_total,
+    )
+    if not fulfillment_result["success"]:
+        return {"success": False, "message": "The fulfilment policy or minimum order requirement changed. Please update your order details."}
+
+    pricing_snapshot = pricing_snapshot_from_record(preview)
+    pricing_snapshot["delivery_fee_taxable"] = bool(
+        fulfillment_result.get("delivery_fee_taxable")
+    )
+    delivery_fee = float(fulfillment_result.get("fee") or 0)
+    preview.delivery_fee = delivery_fee
+    preview.delivery_fee_taxable = bool(fulfillment_result.get("delivery_fee_taxable"))
+    preview.delivery_zone = fulfillment_result.get("zone")
+    preview.estimated_prep_time_minutes = fulfillment_result.get("estimated_prep_time_minutes")
+    pricing = calculate_totals(
+        final_total, pricing_snapshot, delivery_fee=delivery_fee
+    )
+    apply_pricing_snapshot(
+        preview,
+        final_total,
+        snapshot=pricing_snapshot,
+    )
+
     order = Order(
         customer_name=(
             customer.name
             or "Customer"
         ),
         customer_phone=customer.phone,
-        delivery_address="Unknown",
-        total_price=final_total,
+        delivery_address=(
+            preview.delivery_address
+            if fulfillment_type == "delivery"
+            else None
+        ),
+        fulfillment_type=fulfillment_type,
+        delivery_instructions=preview.delivery_instructions,
+        delivery_fee=delivery_fee,
+        delivery_fee_taxable=bool(fulfillment_result.get("delivery_fee_taxable")),
+        delivery_zone=fulfillment_result.get("zone"),
+        estimated_prep_time_minutes=fulfillment_result.get("estimated_prep_time_minutes"),
+        total_price=float(pricing["total_price"]) + delivery_fee,
         status="Pending",
 
         # IMPORTANT:
@@ -834,14 +1109,65 @@ def confirm_pending_order(
         paid_at=None,
 
         business_id=business_id,
-        customer_id=customer.id
+        customer_id=customer.id,
+        pending_order_id=preview.id
+    )
+    apply_pricing_snapshot(
+        order,
+        final_total,
+        snapshot=pricing_snapshot,
     )
 
     db.session.add(
         order
     )
 
-    db.session.flush()
+    confirming_preview_id = preview.id
+
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+
+        existing_order = Order.query.filter_by(
+            business_id=business_id,
+            pending_order_id=confirming_preview_id
+        ).first()
+
+        if existing_order:
+            return {
+                "success": True,
+                "already_confirmed": True,
+                "order": {
+                    "id": existing_order.id,
+                    "status": existing_order.status,
+                    "payment_status": existing_order.payment_status,
+                    "total": existing_order.total_price,
+                    "items_subtotal": existing_order.items_subtotal,
+                    "tax_amount": existing_order.tax_amount or 0,
+                    "tax_rate": existing_order.tax_rate or 0,
+                    "tax_inclusive": bool(existing_order.tax_inclusive),
+                    "currency": existing_order.currency_symbol or get_business_currency_symbol(business_id),
+                },
+                "payment": {
+                    "provider": existing_order.payment_method or "PayDunya",
+                    "status": existing_order.payment_status,
+                    "checkout_url": None,
+                    "token": existing_order.payment_token,
+                },
+                "message": (
+                    f"Order #{existing_order.id} has already been "
+                    "confirmed. No additional order was created."
+                ),
+            }
+
+        return {
+            "success": False,
+            "message": (
+                "This order is already being confirmed. "
+                "Please check its status before trying again."
+            ),
+        }
 
     # ========================================================
     # CREATE ORDER ITEMS
@@ -854,7 +1180,13 @@ def confirm_pending_order(
             quantity=item["quantity"],
             price=item["price"],
             subtotal=item["subtotal"],
-            order_id=order.id
+            base_price=item.get("base_price", item["price"]),
+            modifiers_json=json.dumps(
+                item.get("modifiers") or [],
+                ensure_ascii=False,
+            ),
+            special_instructions=item.get("special_instructions") or None,
+            order_id=order.id,
         )
 
         db.session.add(
@@ -892,72 +1224,9 @@ def confirm_pending_order(
             "inventory_error": inventory_result.get("reason")
         }
 
-    # ========================================================
-    # DEMO PAYMENT
-    # ========================================================
-
-    is_demo_order = (
-        str(phone).startswith("DEMO-")
-    )
-
-    if is_demo_order:
-
-        order.mark_as_paid(
-            payment_method="Demo",
-            transaction_id=(
-                f"DEMO-{order.id}"
-            ),
-        )
-
-        # Demo payment completes the order immediately, so consume
-        # the inventory that was just reserved.
-        consumed = consume_inventory_for_order(order.id)
-
-        if consumed < len(inventory_result.get("reservations", [])):
-            db.session.rollback()
-
-            return {
-                "success": False,
-                "message": (
-                    "The demo order could not finalize inventory. "
-                    "Please try again."
-                )
-            }
-
-        order.status = "Completed"
-
-        preview.status = "confirmed"
-
-        db.session.commit()
-
-        return {
-            "success": True,
-
-            "order": {
-                "id": order.id,
-                "status": order.status,
-                "payment_status": (
-                    order.payment_status
-                ),
-                "total": final_total,
-                "currency": "FCFA",
-                "items": final_items,
-            },
-
-            "payment": {
-                "provider": "Demo",
-                "status": "Paid",
-                "checkout_url": None,
-                "token": None,
-            },
-
-            "message": (
-                f"Demo order #{order.id} "
-                "has been confirmed successfully. "
-                "Payment was simulated for this demonstration."
-            ),
-        }
-
+    # Every customer order uses the configured real payment provider.
+    # An order remains Unpaid until process_paydunya_payment verifies the
+    # PayDunya transaction through the provider's confirmation endpoint/IPN.
 
     # ========================================================
     # CREATE REAL PAYDUNYA CHECKOUT
@@ -1071,8 +1340,16 @@ def confirm_pending_order(
             "id": order.id,
             "status": order.status,
             "payment_status": order.payment_status,
-            "total": final_total,
-            "currency": "FCFA",
+            "total": float(order.total_price or 0),
+            "items_subtotal": pricing["items_subtotal"],
+            "delivery_fee": float(order.delivery_fee or 0),
+            "delivery_zone": order.delivery_zone,
+            "estimated_prep_time_minutes": order.estimated_prep_time_minutes,
+            "tax_amount": pricing["tax_amount"],
+            "tax_rate": pricing["tax_rate"],
+            "tax_inclusive": pricing["tax_inclusive"],
+            "currency": pricing["currency_symbol"],
+            "currency_code": pricing["currency_code"],
             "items": final_items
         },
 
@@ -1099,6 +1376,10 @@ def discard_pending_order(
     phone
 ):
 
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
+
+
     customer = Customer.query.filter_by(
         business_id=business_id,
         phone=phone
@@ -1117,7 +1398,7 @@ def discard_pending_order(
         status="pending"
     ).order_by(
         PendingOrder.id.desc()
-    ).first()
+    ).with_for_update().first()
 
     if not preview:
 
@@ -1126,6 +1407,18 @@ def discard_pending_order(
             "message": (
                 "No pending order preview."
             )
+        }
+
+    from services.turn_idempotency import claim_turn_effect
+    from services.whatsapp_lease import current_whatsapp_message_id
+    if not claim_turn_effect(
+        current_whatsapp_message_id(),
+        f"discard_order_preview:{preview.id}",
+    ):
+        return {
+            "success": True,
+            "idempotent_replay": True,
+            "message": "The order preview was already cancelled from this message.",
         }
 
     preview.status = "cancelled"
@@ -1150,6 +1443,10 @@ def modify_active_order(
     message
 ):
 
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
+
+
     customer = Customer.query.filter_by(
         business_id=business_id,
         phone=phone
@@ -1171,7 +1468,7 @@ def modify_active_order(
         ])
     ).order_by(
         Order.id.desc()
-    ).first()
+    ).with_for_update().first()
 
     if not order:
 
@@ -1184,7 +1481,8 @@ def modify_active_order(
 
     command = interpret_order_request(
         message,
-        order
+        order,
+        business_id=business_id,
     )
 
     if command.get(
@@ -1219,6 +1517,10 @@ def cancel_active_order(
     phone
 ):
 
+    if not order_mutations_enabled():
+        return order_mutations_blocked_result()
+
+
     customer = Customer.query.filter_by(
         business_id=business_id,
         phone=phone
@@ -1236,11 +1538,12 @@ def cancel_active_order(
         Order.customer_id == customer.id,
         Order.status.in_([
             "Pending",
+            "Accepted",
             "Preparing"
         ])
     ).order_by(
         Order.id.desc()
-    ).first()
+    ).with_for_update().first()
 
     if not order:
 
@@ -1251,9 +1554,49 @@ def cancel_active_order(
             )
         }
 
-    order.status = "Cancelled"
+    from services.turn_idempotency import build_order_action_effect_key, claim_turn_effect
+    from services.whatsapp_lease import current_whatsapp_message_id
+    if not claim_turn_effect(
+        current_whatsapp_message_id(),
+        build_order_action_effect_key(order.id, "cancel_active_order"),
+    ):
+        return {
+            "success": True,
+            "idempotent_replay": True,
+            "order_id": order.id,
+            "status": order.status,
+            "message": f"Order #{order.id} was already cancelled from this message.",
+        }
 
-    db.session.commit()
+    try:
+
+        transition_order(
+            order,
+            "Cancelled",
+            reason="Customer requested cancellation",
+        )
+
+        db.session.commit()
+
+    except ValueError as exc:
+
+        db.session.rollback()
+
+        return {
+            "success": False,
+            "order_id": order.id,
+            "message": str(exc),
+        }
+
+    except RuntimeError as exc:
+
+        db.session.rollback()
+
+        return {
+            "success": False,
+            "order_id": order.id,
+            "message": str(exc),
+        }
 
     return {
         "success": True,
@@ -1263,3 +1606,21 @@ def cancel_active_order(
             f"Order #{order.id} has been cancelled."
         )
     }
+
+
+# Wrap externally callable tools once the definitions are complete.
+# The wrapper records only tenant/tool/outcome/timing metadata.
+from services.ai.observability import observe_tool as _observe_tool
+
+for _tool_name in (
+    "tool_search_menu",
+    "get_customer",
+    "get_active_order",
+    "get_pending_order",
+    "create_order_preview",
+    "confirm_pending_order",
+    "discard_pending_order",
+    "modify_active_order",
+    "cancel_active_order",
+):
+    globals()[_tool_name] = _observe_tool(_tool_name)(globals()[_tool_name])

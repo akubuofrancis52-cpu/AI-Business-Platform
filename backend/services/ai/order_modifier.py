@@ -1,7 +1,9 @@
 import json
 import re
 
-from services.ai.openai_provider import OpenAIProvider
+from services.ai.provider import get_provider
+from services.ai.menu_customizations import get_menu_modifiers
+from models.menu import Menu
 
 
 def _extract_json(text):
@@ -55,7 +57,8 @@ def _extract_json(text):
 
 def interpret_order_request(
     message,
-    order
+    order,
+    business_id=None,
 ):
 
     order_items = []
@@ -65,8 +68,28 @@ def interpret_order_request(
         order_items.append({
             "name": item.name,
             "quantity": item.quantity,
-            "price": float(item.price)
+            "price": float(item.price),
+            "base_price": getattr(item, "base_price", None),
+            "modifiers": item.modifiers,
+            "special_instructions": getattr(item, "special_instructions", None),
         })
+
+    available_menu = []
+    if business_id is not None:
+        available_menu = (
+            Menu.query
+            .filter_by(business_id=business_id, available=True)
+            .order_by(Menu.name.asc())
+            .all()
+        )
+
+    menu_options = []
+    for menu_item in available_menu:
+        modifiers = get_menu_modifiers(menu_item)
+        line = {"name": menu_item.name, "price": float(menu_item.price or 0)}
+        if modifiers:
+            line["configured_add_ons"] = modifiers
+        menu_options.append(line)
 
     prompt = f"""
 You are an order-management intent parser for a restaurant.
@@ -78,6 +101,9 @@ Customer message:
 
 Current order:
 {json.dumps(order_items, ensure_ascii=False)}
+
+Available menu items and their configured add-ons:
+{json.dumps(menu_options, ensure_ascii=False)}
 
 Return ONLY valid JSON.
 
@@ -107,7 +133,11 @@ Return exactly this structure:
     "action": "cancel|remove_item|set_quantity|add_item|replace_item|unknown",
     "item_name": null,
     "quantity": null,
-    "new_item_name": null
+    "new_item_name": null,
+    "modifiers": [],
+    "special_instructions": null,
+    "target_modifiers": [],
+    "target_special_instructions": null
 }}
 
 Rules:
@@ -128,13 +158,15 @@ Rules:
   remove_item, set_quantity, or replace_item.
 - quantity must be an integer when relevant.
 - new_item_name is only used for replace_item.
-- Do not invent items.
-- If the request is unclear, use unknown.
+- For add_item and replace_item, include only exact configured add-ons for the new item in modifiers.
+- For remove_item, set_quantity, and replace_item, use target_modifiers and target_special_instructions to identify the existing customized order line when needed.
+- Put free-text kitchen requests such as "no onions" in special_instructions.
+- Never invent an add-on or price.
 - Do not invent items.
 - If the request is unclear, use unknown.
 """
 
-    provider = OpenAIProvider()
+    provider = get_provider()
 
     response = provider.generate(
         prompt
@@ -163,7 +195,9 @@ Rules:
         "quantity": result.get(
             "quantity"
         ),
-        "new_item_name": result.get(
-            "new_item_name"
-        )
+        "new_item_name": result.get("new_item_name"),
+        "modifiers": result.get("modifiers") or [],
+        "special_instructions": result.get("special_instructions"),
+        "target_modifiers": result.get("target_modifiers") or [],
+        "target_special_instructions": result.get("target_special_instructions"),
     }

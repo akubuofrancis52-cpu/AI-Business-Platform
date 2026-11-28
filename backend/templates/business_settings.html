@@ -27,6 +27,7 @@
             </div>
 
             <form method="POST" class="premium-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="form-grid-2">
                     <div class="field-group field-floating">
                         <input id="name" type="text" name="name" placeholder=" " value="{{ business.name }}" required>
@@ -56,6 +57,122 @@
                 <div class="field-group field-floating">
                     <textarea id="delivery_policy" name="delivery_policy" placeholder=" " rows="5">{{ business.delivery_policy or "" }}</textarea>
                     <label for="delivery_policy">Delivery policy</label>
+                </div>
+
+                <hr>
+
+                <h3>Regional settings</h3>
+                <p>Currency is used for menu prices, order totals and receipts. It cannot be changed after orders or pending previews exist, because that would mix historical currency units. PayDunya checkout currently accepts XOF only; non-XOF orders are never silently converted.</p>
+
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label for="currency_code">Currency code</label>
+                        <select id="currency_code" name="currency_code">
+                            {% for code in ["XOF", "XAF", "NGN", "USD", "EUR", "GBP"] %}
+                            <option value="{{ code }}" {% if settings.currency_code == code %}selected{% endif %}>{{ code }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="currency_symbol">Currency symbol</label>
+                        <input id="currency_symbol" name="currency_symbol"
+                               maxlength="10" value="{{ settings.currency_symbol }}" required>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label for="locale">Default language</label>
+                    <select id="locale" name="locale">
+                        <option value="fr" {% if settings.locale == "fr" %}selected{% endif %}>French</option>
+                        <option value="en" {% if settings.locale == "en" %}selected{% endif %}>English</option>
+                    </select>
+                </div>
+
+                <hr>
+
+                <h3>Ordering and fulfilment</h3>
+                <p>Orders are created as pending and still require staff acceptance. Pause new customer orders or enforce a weekly opening schedule below.</p>
+                <div class="field-group">
+                    <label><input type="checkbox" name="accepting_orders" {% if settings.accepting_orders %}checked{% endif %}> Accept new customer orders</label>
+                    <label><input type="checkbox" name="enforce_business_hours" {% if settings.enforce_business_hours %}checked{% endif %}> Enforce opening schedule for new customer orders</label>
+                </div>
+                <div class="field-group">
+                    <label for="timezone">Business timezone (IANA)</label>
+                    <input id="timezone" name="timezone" type="text" maxlength="64" value="{{ settings.timezone or 'Africa/Porto-Novo' }}" required>
+                </div>
+                <div class="field-group">
+                    <label for="opening_schedule_text">Weekly opening schedule</label>
+                    <textarea id="opening_schedule_text" name="opening_schedule_text" rows="7" placeholder="Mon|09:00|18:00&#10;Tue|09:00|18:00&#10;Wed|09:00|18:00&#10;Thu|09:00|18:00&#10;Fri|09:00|22:00&#10;Sat|10:00|22:00&#10;Sun|closed">{{ settings.opening_schedule_text or "" }}</textarea>
+                    <small>Use one line per day: Mon|09:00|18:00 or Sun|closed. Overnight hours are supported. When enforcement is enabled, all seven days must be specified.</small>
+                </div>
+                <p>Configure which fulfilment methods customers can choose, the minimum basket value, delivery charges, whether delivery fees are taxable, and preparation estimate. Delivery-zone entries use one line per zone in the format <code>Zone name|Fee</code>. If no zones are listed, the base delivery fee applies everywhere. Zone matching uses the address text supplied by the customer.</p>
+
+                <div class="field-group">
+                    <label><input type="checkbox" name="delivery_enabled" {% if settings.delivery_enabled %}checked{% endif %}> Accept delivery orders</label>
+                    <label><input type="checkbox" name="pickup_enabled" {% if settings.pickup_enabled %}checked{% endif %}> Accept pickup orders</label>
+                </div>
+
+                <div class="form-grid-2">
+                    <div class="field-group">
+                        <label for="minimum_order_amount">Minimum order amount ({{ settings.currency_symbol }})</label>
+                        <input id="minimum_order_amount" name="minimum_order_amount" type="number" min="0" step="0.01" value="{{ settings.minimum_order_amount or 0 }}">
+                    </div>
+                    <div class="field-group">
+                        <label for="base_delivery_fee">Base delivery fee ({{ settings.currency_symbol }})</label>
+                        <input id="base_delivery_fee" name="base_delivery_fee" type="number" min="0" step="0.01" value="{{ settings.base_delivery_fee or 0 }}">
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label><input type="checkbox" name="delivery_fee_taxable" {% if settings.delivery_fee_taxable %}checked{% endif %}> Apply configured tax rate to delivery fees</label>
+                </div>
+                <div class="field-group">
+                    <label for="delivery_zones_text">Delivery zones and fees</label>
+                    <textarea id="delivery_zones_text" name="delivery_zones_text" rows="5" placeholder="Cadjehoun|1000&#10;Fidjrossè|1500&#10;Akpakpa|2000">{{ settings.delivery_zones_text or "" }}</textarea>
+                </div>
+
+                <div class="field-group">
+                    <label for="estimated_prep_time_minutes">Estimated preparation time (minutes)</label>
+                    <input id="estimated_prep_time_minutes" name="estimated_prep_time_minutes" type="number" min="1" max="1440" step="1" value="{{ settings.estimated_prep_time_minutes or 30 }}">
+                </div>
+
+                <hr>
+
+                <h3>Tax configuration</h3>
+                <p>Tax is applied to new order previews and totals. Tax rules are saved with each order so later settings changes do not rewrite existing orders.</p>
+
+                <div class="field-group">
+                    <label>
+                        <input type="checkbox" name="tax_enabled"
+                               {% if settings.tax_enabled %}checked{% endif %}>
+                        Enable tax
+                    </label>
+                </div>
+
+                <div class="field-group">
+                    <label for="tax_rate">Tax rate (%)</label>
+                    <input id="tax_rate" name="tax_rate" type="number"
+                           min="0" max="100" step="0.01"
+                           value="{{ settings.tax_rate }}">
+                </div>
+
+                <div class="field-group">
+                    <label>
+                        <input type="checkbox" name="tax_inclusive"
+                               {% if settings.tax_inclusive %}checked{% endif %}>
+                        Menu prices already include tax
+                    </label>
+                </div>
+
+                <hr>
+
+                <h3>Branding</h3>
+
+                <div class="field-group">
+                    <label for="brand_primary_color">Primary brand color</label>
+                    <input id="brand_primary_color" name="brand_primary_color"
+                           type="color" value="{{ settings.brand_primary_color }}">
                 </div>
 
                 <div class="form-actions">

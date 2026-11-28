@@ -795,6 +795,7 @@ AI Playground • {{ business.name }}
                             method="POST"
                             id="chatForm"
                             onsubmit="showTyping(); disableSendButton();">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                             <label class="composer-label">
                                 Customer phone
