@@ -543,6 +543,48 @@ AI Playground • {{ business.name }}
             text-align: center;
         }
     }
+
+    /* Serva brand alignment: replace the inherited blue accent with warm orange. */
+    .ai-agent-badge {
+        background: #fff1df;
+        color: #a95400;
+    }
+
+    .ai-agent-dot,
+    .message-row.user .message-avatar {
+        background: #ef8514;
+    }
+
+    .message-row.user .bubble {
+        background: #ef8514;
+        border-color: #ef8514;
+        box-shadow: 0 8px 20px rgba(217, 109, 8, 0.16);
+    }
+
+    .messages {
+        background: radial-gradient(circle at top left, rgba(239, 133, 20, 0.055), transparent 30%),
+            linear-gradient(180deg, #fffaf3 0%, #f8f7f4 100%);
+        border-color: #eee8df;
+    }
+
+    .quick-chip:hover,
+    .agent-action-btn:hover {
+        background: #fff1df;
+        border-color: #f2c58e;
+        color: #a95400;
+    }
+
+    .send-button.btn-primary {
+        background: #ef8514;
+        border-color: #ef8514;
+        box-shadow: 0 8px 20px rgba(217, 109, 8, 0.16);
+    }
+
+    .send-button.btn-primary:hover,
+    .send-button.btn-primary:focus {
+        background: #d96d08;
+        border-color: #d96d08;
+    }
 </style>
 
 <div class="container-fluid ai-page">
@@ -567,7 +609,7 @@ AI Playground • {{ business.name }}
                     </h1>
 
                     <div class="ai-subtitle">
-                        Restaurant Assistant • Powered by Botify AI
+                        Restaurant Assistant • Powered by Serva AI
                     </div>
 
                 </div>

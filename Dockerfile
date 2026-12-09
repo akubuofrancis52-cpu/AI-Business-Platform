@@ -35,6 +35,6 @@ STOPSIGNAL SIGTERM
 
 # Readiness intentionally checks PostgreSQL as well as process startup.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/health/ready', timeout=4)" || exit 1
+    CMD python -c "import os, urllib.request; port = int(os.environ.get('PORT', '80')); urllib.request.urlopen(f'http://127.0.0.1:{port}/health/ready', timeout=4)" || exit 1
 
 CMD ["gunicorn", "--config", "gunicorn.conf.py", "wsgi:app"]

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/tabler.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pico.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/serva-portal.css') }}?v=20261204.11">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/serva-portal-apple.css') }}?v=20261207.1">
+{% endblock %}
+{% block content %}
+<div class="serva-portal">
+    <header class="portal-topbar">
+        <a class="portal-brand" href="{{ url_for('dashboard') }}">
+            <img src="{{ url_for('static', filename='images/serva-mark.svg') }}" alt="" width="34" height="30">
+            <span>SERVA<small>RESTAURANT OS</small></span>
+        </a>
+        <nav class="portal-nav" aria-label="Account navigation">
+            <a href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Workspaces</a>
+            <a href="{{ url_for('account_profile') }}" {% if request.endpoint == 'account_profile' %}aria-current="page"{% endif %}>My profile</a>
+            <a href="{{ url_for('verify_phone') }}" {% if request.endpoint == 'verify_phone' %}aria-current="page"{% endif %}>Account security</a>
+            <a href="{{ url_for('support') }}" {% if request.endpoint in ('support', 'my_support_tickets') %}aria-current="page"{% endif %}>Support</a>
+            <form method="POST" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-outline-secondary">Sign out</button></form>
+        </nav>
+    </header>
+    <main class="portal-main page-wrapper">
+        <div class="page-body">
+            {% block portal_content %}{% endblock %}
+        </div>
+    </main>
+</div>
+{% endblock %}

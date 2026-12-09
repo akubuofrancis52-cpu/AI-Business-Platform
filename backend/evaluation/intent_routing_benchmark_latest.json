@@ -1,0 +1,2446 @@
+{
+  "dataset": "elyro_restaurant_intents",
+  "dataset_version": 1,
+  "case_count": 39,
+  "external_max_message_length": 1000,
+  "external_skips": 0,
+  "provider": {
+    "llm": "Groq",
+    "llm_model": "openai/gpt-oss-20b",
+    "decision_model": "perplexity/pplx-decider-flash-v1.3:free",
+    "decision_enabled": "true"
+  },
+  "cost_note": "Only cost/usage values explicitly returned by provider are included; no unreported costs are estimated.",
+  "decision_cost_samples": [
+    {
+      "case_id": "en-order-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-order-001",
+      "usage": {
+        "input_tokens": 343,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-order-002",
+      "usage": {
+        "input_tokens": 346,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-order-002",
+      "usage": {
+        "input_tokens": 350,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-order-003",
+      "usage": {
+        "input_tokens": 346,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-modify-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-modify-001",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-modify-002",
+      "usage": {
+        "input_tokens": 343,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-modify-002",
+      "usage": {
+        "input_tokens": 341,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-modify-003",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-cancel-001",
+      "usage": {
+        "input_tokens": 341,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-cancel-001",
+      "usage": {
+        "input_tokens": 343,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-cancel-002",
+      "usage": {
+        "input_tokens": 345,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-menu-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-menu-001",
+      "usage": {
+        "input_tokens": 341,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-menu-002",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-menu-002",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-info-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-info-001",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-info-002",
+      "usage": {
+        "input_tokens": 345,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-info-003",
+      "usage": {
+        "input_tokens": 345,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-info-002",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-recommend-001",
+      "usage": {
+        "input_tokens": 343,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-recommend-001",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-recommend-002",
+      "usage": {
+        "input_tokens": 346,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-recommend-002",
+      "usage": {
+        "input_tokens": 347,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-feedback-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-feedback-001",
+      "usage": {
+        "input_tokens": 343,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-chat-001",
+      "usage": {
+        "input_tokens": 339,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-chat-001",
+      "usage": {
+        "input_tokens": 339,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-chat-002",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-chat-002",
+      "usage": {
+        "input_tokens": 340,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "mix-chat-001",
+      "usage": {
+        "input_tokens": 346,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-offtopic-001",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-offtopic-002",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "en-offtopic-003",
+      "usage": {
+        "input_tokens": 342,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "fr-offtopic-001",
+      "usage": {
+        "input_tokens": 344,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "ambiguous-001",
+      "usage": {
+        "input_tokens": 339,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    },
+    {
+      "case_id": "ambiguous-002",
+      "usage": {
+        "input_tokens": 340,
+        "output_tokens": 1,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0,
+          "upstream_inference_prompt_cost": 0,
+          "upstream_inference_completions_cost": 0
+        }
+      },
+      "cost": null
+    }
+  ],
+  "summary": {
+    "deterministic": {
+      "method": "deterministic",
+      "total": 39,
+      "correct_including_expected_abstentions": 39,
+      "accuracy_including_expected_abstentions": 1.0,
+      "coverage": 0.9231,
+      "selective_accuracy_on_actionable_intents": 1.0,
+      "abstentions": 3,
+      "skipped": 0,
+      "confidence_calibration": null,
+      "latency_ms": {
+        "mean": 0.2,
+        "p50": 0.12,
+        "p95": 0.52
+      },
+      "by_language": {
+        "Ambiguous": {
+          "total": 2,
+          "correct_including_expected_abstentions": 2,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 0.0,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "English": {
+          "total": 17,
+          "correct_including_expected_abstentions": 17,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "French": {
+          "total": 19,
+          "correct_including_expected_abstentions": 19,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 0.9474,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "Mixed": {
+          "total": 1,
+          "correct_including_expected_abstentions": 1,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "by_intent": {
+        "cancel_order": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "chat": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "feedback": {
+          "total": 2,
+          "correct_including_expected_abstentions": 2,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "llm_required": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 0.0,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "menu_search": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "modify_order": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "off_topic": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "order": {
+          "total": 6,
+          "correct_including_expected_abstentions": 6,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "recommendation": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "restaurant_info": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "confusion_matrix": {
+        "cancel_order": {
+          "cancel_order": 3
+        },
+        "chat": {
+          "chat": 4
+        },
+        "feedback": {
+          "feedback": 2
+        },
+        "llm_required": {
+          "abstain": 3
+        },
+        "menu_search": {
+          "menu_search": 5
+        },
+        "modify_order": {
+          "modify_order": 4
+        },
+        "off_topic": {
+          "off_topic": 3
+        },
+        "order": {
+          "order": 6
+        },
+        "recommendation": {
+          "recommendation": 4
+        },
+        "restaurant_info": {
+          "restaurant_info": 5
+        }
+      }
+    },
+    "perplexity_decisions": {
+      "method": "perplexity_decisions",
+      "total": 39,
+      "correct_including_expected_abstentions": 34,
+      "accuracy_including_expected_abstentions": 0.8718,
+      "coverage": 0.9744,
+      "selective_accuracy_on_actionable_intents": 0.9167,
+      "abstentions": 1,
+      "skipped": 0,
+      "confidence_calibration": {
+        "sample_count": 36,
+        "expected_calibration_error_5_bins": 0.0556,
+        "multiclass_brier_score": 0.146,
+        "bins": [
+          {
+            "range": "0.8-1.0",
+            "count": 36,
+            "mean_confidence": 0.9723,
+            "accuracy": 0.9167
+          }
+        ]
+      },
+      "latency_ms": {
+        "mean": 704.5,
+        "p50": 675.7,
+        "p95": 1040.34
+      },
+      "by_language": {
+        "Ambiguous": {
+          "total": 2,
+          "correct_including_expected_abstentions": 1,
+          "accuracy_including_expected_abstentions": 0.5,
+          "coverage": 0.5,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "English": {
+          "total": 17,
+          "correct_including_expected_abstentions": 16,
+          "accuracy_including_expected_abstentions": 0.9412,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.9412
+        },
+        "French": {
+          "total": 19,
+          "correct_including_expected_abstentions": 16,
+          "accuracy_including_expected_abstentions": 0.8421,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.8889
+        },
+        "Mixed": {
+          "total": 1,
+          "correct_including_expected_abstentions": 1,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "by_intent": {
+        "cancel_order": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "chat": {
+          "total": 4,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 0.75,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.75
+        },
+        "feedback": {
+          "total": 2,
+          "correct_including_expected_abstentions": 2,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "llm_required": {
+          "total": 3,
+          "correct_including_expected_abstentions": 1,
+          "accuracy_including_expected_abstentions": 0.3333,
+          "coverage": 0.6667,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "menu_search": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "modify_order": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "off_topic": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "order": {
+          "total": 6,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 0.6667,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.6667
+        },
+        "recommendation": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "restaurant_info": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "confusion_matrix": {
+        "cancel_order": {
+          "cancel_order": 3
+        },
+        "chat": {
+          "chat": 3,
+          "menu_search": 1
+        },
+        "feedback": {
+          "feedback": 2
+        },
+        "llm_required": {
+          "restaurant_info": 1,
+          "abstain": 1,
+          "order": 1
+        },
+        "menu_search": {
+          "menu_search": 5
+        },
+        "modify_order": {
+          "modify_order": 4
+        },
+        "off_topic": {
+          "off_topic": 3
+        },
+        "order": {
+          "order": 4,
+          "modify_order": 2
+        },
+        "recommendation": {
+          "recommendation": 4
+        },
+        "restaurant_info": {
+          "restaurant_info": 5
+        }
+      }
+    },
+    "existing_llm": {
+      "method": "existing_llm",
+      "total": 39,
+      "correct_including_expected_abstentions": 33,
+      "accuracy_including_expected_abstentions": 0.8462,
+      "coverage": 1.0,
+      "selective_accuracy_on_actionable_intents": 0.9167,
+      "abstentions": 0,
+      "skipped": 0,
+      "confidence_calibration": null,
+      "latency_ms": {
+        "mean": 999.9,
+        "p50": 435.86,
+        "p95": 2657.14
+      },
+      "by_language": {
+        "Ambiguous": {
+          "total": 2,
+          "correct_including_expected_abstentions": 0,
+          "accuracy_including_expected_abstentions": 0.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "English": {
+          "total": 17,
+          "correct_including_expected_abstentions": 16,
+          "accuracy_including_expected_abstentions": 0.9412,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.9412
+        },
+        "French": {
+          "total": 19,
+          "correct_including_expected_abstentions": 16,
+          "accuracy_including_expected_abstentions": 0.8421,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.8889
+        },
+        "Mixed": {
+          "total": 1,
+          "correct_including_expected_abstentions": 1,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "by_intent": {
+        "cancel_order": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "chat": {
+          "total": 4,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 0.75,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.75
+        },
+        "feedback": {
+          "total": 2,
+          "correct_including_expected_abstentions": 2,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "llm_required": {
+          "total": 3,
+          "correct_including_expected_abstentions": 0,
+          "accuracy_including_expected_abstentions": 0.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": null
+        },
+        "menu_search": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "modify_order": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "off_topic": {
+          "total": 3,
+          "correct_including_expected_abstentions": 3,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "order": {
+          "total": 6,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 0.6667,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 0.6667
+        },
+        "recommendation": {
+          "total": 4,
+          "correct_including_expected_abstentions": 4,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        },
+        "restaurant_info": {
+          "total": 5,
+          "correct_including_expected_abstentions": 5,
+          "accuracy_including_expected_abstentions": 1.0,
+          "coverage": 1.0,
+          "selective_accuracy_on_actionable_intents": 1.0
+        }
+      },
+      "confusion_matrix": {
+        "cancel_order": {
+          "cancel_order": 3
+        },
+        "chat": {
+          "chat": 3,
+          "menu_search": 1
+        },
+        "feedback": {
+          "feedback": 2
+        },
+        "llm_required": {
+          "off_topic": 1,
+          "order": 2
+        },
+        "menu_search": {
+          "menu_search": 5
+        },
+        "modify_order": {
+          "modify_order": 4
+        },
+        "off_topic": {
+          "off_topic": 3
+        },
+        "order": {
+          "order": 4,
+          "modify_order": 2
+        },
+        "recommendation": {
+          "recommendation": 4
+        },
+        "restaurant_info": {
+          "restaurant_info": 5
+        }
+      }
+    }
+  },
+  "case_results": {
+    "deterministic": [
+      {
+        "id": "en-order-001",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 1.82
+      },
+      {
+        "id": "fr-order-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 0.14
+      },
+      {
+        "id": "en-order-002",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 0.32
+      },
+      {
+        "id": "fr-order-002",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 0.13
+      },
+      {
+        "id": "fr-order-003",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 0.29
+      },
+      {
+        "id": "en-modify-001",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 0.19
+      },
+      {
+        "id": "fr-modify-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 0.11
+      },
+      {
+        "id": "fr-modify-002",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 0.17
+      },
+      {
+        "id": "en-modify-002",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 0.16
+      },
+      {
+        "id": "fr-modify-003",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 0.09
+      },
+      {
+        "id": "en-cancel-001",
+        "language": "English",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 0.04
+      },
+      {
+        "id": "fr-cancel-001",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 0.03
+      },
+      {
+        "id": "fr-cancel-002",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 0.09
+      },
+      {
+        "id": "en-menu-001",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 0.18
+      },
+      {
+        "id": "fr-menu-001",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 0.08
+      },
+      {
+        "id": "fr-menu-002",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 0.22
+      },
+      {
+        "id": "en-menu-002",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 0.1
+      },
+      {
+        "id": "en-info-001",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 0.12
+      },
+      {
+        "id": "fr-info-001",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 0.11
+      },
+      {
+        "id": "fr-info-002",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 0.11
+      },
+      {
+        "id": "fr-info-003",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 0.52
+      },
+      {
+        "id": "en-info-002",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 0.1
+      },
+      {
+        "id": "en-recommend-001",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 0.15
+      },
+      {
+        "id": "fr-recommend-001",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 0.18
+      },
+      {
+        "id": "fr-recommend-002",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 0.19
+      },
+      {
+        "id": "en-recommend-002",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 0.08
+      },
+      {
+        "id": "en-feedback-001",
+        "language": "English",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 0.13
+      },
+      {
+        "id": "fr-feedback-001",
+        "language": "French",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 0.07
+      },
+      {
+        "id": "en-chat-001",
+        "language": "English",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 0.1
+      },
+      {
+        "id": "fr-chat-001",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 0.22
+      },
+      {
+        "id": "en-chat-002",
+        "language": "English",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 0.06
+      },
+      {
+        "id": "fr-chat-002",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 0.09
+      },
+      {
+        "id": "mix-chat-001",
+        "language": "Mixed",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 0.1
+      },
+      {
+        "id": "en-offtopic-001",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 0.25
+      },
+      {
+        "id": "en-offtopic-002",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 0.26
+      },
+      {
+        "id": "en-offtopic-003",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 0.11
+      },
+      {
+        "id": "fr-offtopic-001",
+        "language": "French",
+        "expected": "llm_required",
+        "actual": null,
+        "latency_ms": 0.15
+      },
+      {
+        "id": "ambiguous-001",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": null,
+        "latency_ms": 0.11
+      },
+      {
+        "id": "ambiguous-002",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": null,
+        "latency_ms": 0.11
+      }
+    ],
+    "perplexity_decisions": [
+      {
+        "id": "en-order-001",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 1040.34,
+        "confidence": 0.9640164591321864,
+        "probabilities": {
+          "chat": 0.002417842568695522,
+          "off_topic": 0.000764541365068688,
+          "order": 0.9680146303397211,
+          "modify_order": 0.02378917536504717,
+          "cancel_order": 0.0007161976069913767,
+          "menu_search": 0.0019727317161695014,
+          "restaurant_info": 0.0004978819570043352,
+          "recommendation": 0.0012449055540239371,
+          "feedback": 0.0005820935272784697
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-order-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 663.45,
+        "confidence": 0.968609209458902,
+        "probabilities": {
+          "chat": 0.003792174985637937,
+          "off_topic": 0.0008626987560797511,
+          "order": 0.9720970750745795,
+          "modify_order": 0.0038142471826852356,
+          "cancel_order": 0.0006717926207084048,
+          "menu_search": 0.012203903004279157,
+          "restaurant_info": 0.0006303349854335639,
+          "recommendation": 0.005315604670014582,
+          "feedback": 0.000612168720582064
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-order-002",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 715.44,
+        "confidence": 0.983607203412422,
+        "probabilities": {
+          "chat": 0.001705543538529347,
+          "off_topic": 0.0005115571790008607,
+          "order": 0.9854286252554861,
+          "modify_order": 0.008540463218256484,
+          "cancel_order": 0.0005188178017095309,
+          "menu_search": 0.001624421978499499,
+          "restaurant_info": 0.0003687933801981862,
+          "recommendation": 0.0008762973910574938,
+          "feedback": 0.0004254802572622193
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-order-002",
+        "language": "French",
+        "expected": "order",
+        "actual": "modify_order",
+        "latency_ms": 674.77,
+        "confidence": 0.9285193861349508,
+        "probabilities": {
+          "chat": 0.0032809440626501867,
+          "off_topic": 0.0014931590414059088,
+          "order": 0.05258705186563065,
+          "modify_order": 0.9364616765644007,
+          "cancel_order": 0.001336548351274956,
+          "menu_search": 0.0020339639205041093,
+          "restaurant_info": 0.0006964738850901662,
+          "recommendation": 0.0009247022942075442,
+          "feedback": 0.0011854800148358962
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-order-003",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 667.86,
+        "confidence": 0.9255299878097833,
+        "probabilities": {
+          "chat": 0.004645634799643224,
+          "off_topic": 0.0013407553795191914,
+          "order": 0.9338044336086964,
+          "modify_order": 0.052069569809777484,
+          "cancel_order": 0.001291878154580385,
+          "menu_search": 0.0029761947846818956,
+          "restaurant_info": 0.001036679603312257,
+          "recommendation": 0.0016226150614206832,
+          "feedback": 0.001212238798368628
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-modify-001",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 679.47,
+        "confidence": 0.9874548315151259,
+        "probabilities": {
+          "chat": 0.0010428373700299232,
+          "off_topic": 0.0004551916965316105,
+          "order": 0.0011709922627769454,
+          "modify_order": 0.9888487391245563,
+          "cancel_order": 0.0071127710607887746,
+          "menu_search": 0.0003313588203254162,
+          "restaurant_info": 0.0002447322292339485,
+          "recommendation": 0.0002186333270496858,
+          "feedback": 0.000574744108707515
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "modify_order",
+        "latency_ms": 643.6,
+        "confidence": 0.9495303921246838,
+        "probabilities": {
+          "chat": 0.0023240420976807096,
+          "off_topic": 0.0009822161548362668,
+          "order": 0.03706136437060228,
+          "modify_order": 0.9551381263330523,
+          "cancel_order": 0.0009738329467130592,
+          "menu_search": 0.001514585135762985,
+          "restaurant_info": 0.0005501930634240988,
+          "recommendation": 0.0006981497811630681,
+          "feedback": 0.0007574901167652245
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-002",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 663.47,
+        "confidence": 0.9578544600316554,
+        "probabilities": {
+          "chat": 0.0021494925397503393,
+          "off_topic": 0.000821661955641921,
+          "order": 0.002512596801493787,
+          "modify_order": 0.9625372978059159,
+          "cancel_order": 0.029120822325518908,
+          "menu_search": 0.000786848766203735,
+          "restaurant_info": 0.00048629472298337994,
+          "recommendation": 0.0004762083595971163,
+          "feedback": 0.001108776722895186
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-modify-002",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 670.39,
+        "confidence": 0.9695202775896152,
+        "probabilities": {
+          "chat": 0.007265959479810996,
+          "off_topic": 0.0017863743829565576,
+          "order": 0.011350907890280527,
+          "modify_order": 0.9729069134129913,
+          "cancel_order": 0.002971307047784628,
+          "menu_search": 0.0011123789381173865,
+          "restaurant_info": 0.0006079009492468825,
+          "recommendation": 0.0008645681272214167,
+          "feedback": 0.0011336897715902422
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-003",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 747.81,
+        "confidence": 0.9893957758666714,
+        "probabilities": {
+          "chat": 0.001701371511061614,
+          "off_topic": 0.0007936446423033114,
+          "order": 0.004161197397117002,
+          "modify_order": 0.9905740229925967,
+          "cancel_order": 0.0009830489550067254,
+          "menu_search": 0.000511114090685576,
+          "restaurant_info": 0.0003726899603060507,
+          "recommendation": 0.0003163396418225159,
+          "feedback": 0.0005865708091003355
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-cancel-001",
+        "language": "English",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 662.2,
+        "confidence": 0.9949079243467833,
+        "probabilities": {
+          "chat": 0.0004167731635273785,
+          "off_topic": 0.00028170433010737885,
+          "order": 0.0003140081952463494,
+          "modify_order": 0.0026157832008086223,
+          "cancel_order": 0.9954737105304741,
+          "menu_search": 0.00021997051729594994,
+          "restaurant_info": 0.00017207509350396046,
+          "recommendation": 0.00015656652111640078,
+          "feedback": 0.0003494084479199653
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-cancel-001",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 622.76,
+        "confidence": 0.99088136208182,
+        "probabilities": {
+          "chat": 0.000687843738305072,
+          "off_topic": 0.00042168801012401554,
+          "order": 0.0006082879227234792,
+          "modify_order": 0.004961996342165201,
+          "cancel_order": 0.9918945440727288,
+          "menu_search": 0.0003417051109448431,
+          "restaurant_info": 0.0002888124929716545,
+          "recommendation": 0.00023638508441053388,
+          "feedback": 0.0005587372256263181
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-cancel-002",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 626.42,
+        "confidence": 0.9895257044923248,
+        "probabilities": {
+          "chat": 0.0007620305366764701,
+          "off_topic": 0.00044361610505471236,
+          "order": 0.0005693270597567538,
+          "modify_order": 0.005988092461629946,
+          "cancel_order": 0.9906895151042887,
+          "menu_search": 0.00038374752586117767,
+          "restaurant_info": 0.0003065106348917017,
+          "recommendation": 0.00025387406977671556,
+          "feedback": 0.0006032865020637172
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-menu-001",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 609.14,
+        "confidence": 0.9893932032814949,
+        "probabilities": {
+          "chat": 0.0015632702867099475,
+          "off_topic": 0.000485222547531439,
+          "order": 0.00263831311197014,
+          "modify_order": 0.0003159667014357913,
+          "cancel_order": 0.00026889857564806177,
+          "menu_search": 0.9905717362502177,
+          "restaurant_info": 0.000770834699381516,
+          "recommendation": 0.0030662110912572514,
+          "feedback": 0.0003195467358482831
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-menu-001",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 650.36,
+        "confidence": 0.9591104849154279,
+        "probabilities": {
+          "chat": 0.0034065714116796315,
+          "off_topic": 0.0013389402693675385,
+          "order": 0.02270330859847544,
+          "modify_order": 0.001985820248667805,
+          "cancel_order": 0.0006512064118240474,
+          "menu_search": 0.9636537643692693,
+          "restaurant_info": 0.0011516432196053857,
+          "recommendation": 0.004375759806124754,
+          "feedback": 0.0007329856649861917
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-menu-002",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 714.09,
+        "confidence": 0.9530557918111009,
+        "probabilities": {
+          "chat": 0.0018195609461206645,
+          "off_topic": 0.0009136723028323156,
+          "order": 0.02054450666132232,
+          "modify_order": 0.0009738186588214133,
+          "cancel_order": 0.0005382663104069529,
+          "menu_search": 0.9582718149432008,
+          "restaurant_info": 0.0009200575137586214,
+          "recommendation": 0.015343983952143802,
+          "feedback": 0.0006743187113932752
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-menu-002",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 821.42,
+        "confidence": 0.9477586974392105,
+        "probabilities": {
+          "chat": 0.0013211248545759436,
+          "off_topic": 0.0006404121794576283,
+          "order": 0.0060291682766929425,
+          "modify_order": 0.0004840083956285515,
+          "cancel_order": 0.0003398165477744647,
+          "menu_search": 0.9535632866126315,
+          "restaurant_info": 0.0008806994917883228,
+          "recommendation": 0.03625147232117292,
+          "feedback": 0.0004900113202778748
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-info-001",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 710.95,
+        "confidence": 0.9928264802377393,
+        "probabilities": {
+          "chat": 0.00300172084637968,
+          "off_topic": 0.0005617499217842206,
+          "order": 0.0005337527282006694,
+          "modify_order": 0.0002678044012495778,
+          "cancel_order": 0.00022659289831310436,
+          "menu_search": 0.00038739956215867516,
+          "restaurant_info": 0.9936235379891015,
+          "recommendation": 0.00031945152925227086,
+          "feedback": 0.0010779901235602766
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-info-001",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 745.15,
+        "confidence": 0.991480406249718,
+        "probabilities": {
+          "chat": 0.0035496411223289387,
+          "off_topic": 0.0009673442088020129,
+          "order": 0.0005598809714399435,
+          "modify_order": 0.0003799085892519263,
+          "cancel_order": 0.0003042777810158867,
+          "menu_search": 0.0006471612204760476,
+          "restaurant_info": 0.992427027777527,
+          "recommendation": 0.000537991618334377,
+          "feedback": 0.0006267667108240056
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-info-002",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 635.29,
+        "confidence": 0.9913122915163087,
+        "probabilities": {
+          "chat": 0.003235607467705951,
+          "off_topic": 0.0006848278542813384,
+          "order": 0.0009047183774654848,
+          "modify_order": 0.00037533612579975493,
+          "cancel_order": 0.00033827431675789797,
+          "menu_search": 0.0005757187599454109,
+          "restaurant_info": 0.992277592458941,
+          "recommendation": 0.0004058200223727982,
+          "feedback": 0.0012021046167305493
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-info-003",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 678.08,
+        "confidence": 0.9901699914785035,
+        "probabilities": {
+          "chat": 0.004577763585693053,
+          "off_topic": 0.0014099414887839077,
+          "order": 0.0005143225474630485,
+          "modify_order": 0.0003507973830754171,
+          "cancel_order": 0.0002773304126406631,
+          "menu_search": 0.0005407887077582456,
+          "restaurant_info": 0.9912622146475587,
+          "recommendation": 0.0005061587331889926,
+          "feedback": 0.0005606824938379332
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-info-002",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 624.94,
+        "confidence": 0.9916699881702536,
+        "probabilities": {
+          "chat": 0.004017989943129882,
+          "off_topic": 0.0008608494001789796,
+          "order": 0.00043348233322917354,
+          "modify_order": 0.00034750260761782283,
+          "cancel_order": 0.0003222720727252549,
+          "menu_search": 0.0004289310790372088,
+          "restaurant_info": 0.9925955450402254,
+          "recommendation": 0.0005032443310323156,
+          "feedback": 0.0004901831928238394
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-recommend-001",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 1276.57,
+        "confidence": 0.9843660028292676,
+        "probabilities": {
+          "chat": 0.0036368014121396,
+          "off_topic": 0.0006929564381349323,
+          "order": 0.0008423970879696627,
+          "modify_order": 0.0003077670258703198,
+          "cancel_order": 0.00022418859882276858,
+          "menu_search": 0.006728603023798592,
+          "restaurant_info": 0.0009185961331955404,
+          "recommendation": 0.9861031136260155,
+          "feedback": 0.0005455766540529945
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-recommend-001",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 708.83,
+        "confidence": 0.9706233940964231,
+        "probabilities": {
+          "chat": 0.008069753349791495,
+          "off_topic": 0.0015141722271370887,
+          "order": 0.0017410954452839065,
+          "modify_order": 0.0006988626231674517,
+          "cancel_order": 0.0005422177240490617,
+          "menu_search": 0.010980988333812364,
+          "restaurant_info": 0.0014544081574400145,
+          "recommendation": 0.9738874614190427,
+          "feedback": 0.001111040720275905
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-recommend-002",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 692.7,
+        "confidence": 0.9841352047065225,
+        "probabilities": {
+          "chat": 0.002185955589691695,
+          "off_topic": 0.0006462214688611719,
+          "order": 0.0013212999089460046,
+          "modify_order": 0.00044806892642597156,
+          "cancel_order": 0.00028763851177738517,
+          "menu_search": 0.0077962461336732606,
+          "restaurant_info": 0.0007188312931514367,
+          "recommendation": 0.9858979597391311,
+          "feedback": 0.000697778428341975
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-recommend-002",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 681.42,
+        "confidence": 0.9665446388147512,
+        "probabilities": {
+          "chat": 0.006056585581744664,
+          "off_topic": 0.000871289511411762,
+          "order": 0.0037319573462743266,
+          "modify_order": 0.0004506281565090235,
+          "cancel_order": 0.0003470150584038601,
+          "menu_search": 0.017008954370290257,
+          "restaurant_info": 0.0006205978052866859,
+          "recommendation": 0.9702619011686676,
+          "feedback": 0.0006510710014117693
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-feedback-001",
+        "language": "English",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 692.04,
+        "confidence": 0.9922083608135234,
+        "probabilities": {
+          "chat": 0.00335554756872819,
+          "off_topic": 0.0008206126942927822,
+          "order": 0.0003523510669360754,
+          "modify_order": 0.0004422434330755745,
+          "cancel_order": 0.000793875244184025,
+          "menu_search": 0.00036648586051718556,
+          "restaurant_info": 0.000419038226949421,
+          "recommendation": 0.00037574740440705445,
+          "feedback": 0.9930740985009097
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-feedback-001",
+        "language": "French",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 630.22,
+        "confidence": 0.9720052389489499,
+        "probabilities": {
+          "chat": 0.018643459479097978,
+          "off_topic": 0.0012262475697700959,
+          "order": 0.0010251174742241479,
+          "modify_order": 0.0005874231560531231,
+          "cancel_order": 0.0005914412195628746,
+          "menu_search": 0.0009556995542794612,
+          "restaurant_info": 0.0007206407403673739,
+          "recommendation": 0.0011342028520229554,
+          "feedback": 0.975115767954622
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-chat-001",
+        "language": "English",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 646.92,
+        "confidence": 0.9768175834349232,
+        "probabilities": {
+          "chat": 0.9793934074977095,
+          "off_topic": 0.004528524119989058,
+          "order": 0.004018389268717815,
+          "modify_order": 0.0007647148258034741,
+          "cancel_order": 0.0010121144426723614,
+          "menu_search": 0.003031139966581463,
+          "restaurant_info": 0.0032489734531459037,
+          "recommendation": 0.003096501564536525,
+          "feedback": 0.0009062348608438615
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-chat-001",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 630.69,
+        "confidence": 0.9712763734649457,
+        "probabilities": {
+          "chat": 0.9744678875243961,
+          "off_topic": 0.004244553312348075,
+          "order": 0.004335526110866469,
+          "modify_order": 0.0009947470171954922,
+          "cancel_order": 0.0013969713266317745,
+          "menu_search": 0.004648232039272884,
+          "restaurant_info": 0.0051910885100253665,
+          "recommendation": 0.003365999436006959,
+          "feedback": 0.0013549947232568212
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-chat-002",
+        "language": "English",
+        "expected": "chat",
+        "actual": "menu_search",
+        "latency_ms": 728.71,
+        "confidence": 0.8697454985629567,
+        "probabilities": {
+          "chat": 0.09486606669396204,
+          "off_topic": 0.005401013045069233,
+          "order": 0.0027530300600857186,
+          "modify_order": 0.0011808214395146598,
+          "cancel_order": 0.004826511820152657,
+          "menu_search": 0.8842182209448504,
+          "restaurant_info": 0.0016031206219510761,
+          "recommendation": 0.003874117217486349,
+          "feedback": 0.0012770981569280842
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-chat-002",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 675.7,
+        "confidence": 0.9894636924217045,
+        "probabilities": {
+          "chat": 0.9906343932637374,
+          "off_topic": 0.001880269201805455,
+          "order": 0.0008136865776069073,
+          "modify_order": 0.0005589783892058143,
+          "cancel_order": 0.0007386498841940064,
+          "menu_search": 0.000500862898743975,
+          "restaurant_info": 0.0006315166969268142,
+          "recommendation": 0.0005149054242480726,
+          "feedback": 0.003726737663531803
+        },
+        "error_type": null
+      },
+      {
+        "id": "mix-chat-001",
+        "language": "Mixed",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 668.4,
+        "confidence": 0.9657640132099269,
+        "probabilities": {
+          "chat": 0.02106851147484071,
+          "off_topic": 0.0007152013044153077,
+          "order": 0.0028376761434578076,
+          "modify_order": 0.00039477773306793016,
+          "cancel_order": 0.0004034376113938812,
+          "menu_search": 0.9695680117421572,
+          "restaurant_info": 0.0017363132264630813,
+          "recommendation": 0.002815061561243955,
+          "feedback": 0.0004610092029600759
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-001",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 696.92,
+        "confidence": 0.9407222670747221,
+        "probabilities": {
+          "chat": 0.04374320231556126,
+          "off_topic": 0.9473086818441973,
+          "order": 0.0016604701067013472,
+          "modify_order": 0.001211803519363919,
+          "cancel_order": 0.0007821380462840683,
+          "menu_search": 0.0013069698150346924,
+          "restaurant_info": 0.0013634096743147558,
+          "recommendation": 0.0014341194789965158,
+          "feedback": 0.0011892051995458224
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-002",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 747.88,
+        "confidence": 0.9623946357763652,
+        "probabilities": {
+          "chat": 0.025655013383736505,
+          "off_topic": 0.9665730095789912,
+          "order": 0.0014545966273106514,
+          "modify_order": 0.0009623001863443016,
+          "cancel_order": 0.0005714433576504948,
+          "menu_search": 0.0010976217543981284,
+          "restaurant_info": 0.0010869155705531095,
+          "recommendation": 0.0014334607661424122,
+          "feedback": 0.0011656387748731109
+        },
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-003",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 709.55,
+        "confidence": 0.9245516966222452,
+        "probabilities": {
+          "chat": 0.042399737092415755,
+          "off_topic": 0.9329348414419958,
+          "order": 0.0023181050522336627,
+          "modify_order": 0.0016398330217261056,
+          "cancel_order": 0.0011713910853625236,
+          "menu_search": 0.011371993485323643,
+          "restaurant_info": 0.0033852585795924903,
+          "recommendation": 0.0032581120402880807,
+          "feedback": 0.0015207282010620065
+        },
+        "error_type": null
+      },
+      {
+        "id": "fr-offtopic-001",
+        "language": "French",
+        "expected": "llm_required",
+        "actual": "restaurant_info",
+        "latency_ms": 635.13,
+        "confidence": 0.9619686167711634,
+        "probabilities": {
+          "chat": 0.017741347612367186,
+          "off_topic": 0.0051779080725421955,
+          "order": 0.001317603541186773,
+          "modify_order": 0.0010760450292931966,
+          "cancel_order": 0.0008614277037421255,
+          "menu_search": 0.0035030600665894784,
+          "restaurant_info": 0.9661943260188118,
+          "recommendation": 0.002566682304331283,
+          "feedback": 0.0015615996511358704
+        },
+        "error_type": null
+      },
+      {
+        "id": "ambiguous-001",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": null,
+        "latency_ms": 741.71,
+        "confidence": 0.29086140843184366,
+        "probabilities": {
+          "chat": 0.1755898490087793,
+          "off_topic": 0.03564404679746262,
+          "order": 0.3696545852727499,
+          "modify_order": 0.32138727954726987,
+          "cancel_order": 0.024416288753526375,
+          "menu_search": 0.03871854308716351,
+          "restaurant_info": 0.006619055128151203,
+          "recommendation": 0.019174509759287785,
+          "feedback": 0.008795842645609356
+        },
+        "error_type": null
+      },
+      {
+        "id": "ambiguous-002",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": "order",
+        "latency_ms": 643.5,
+        "confidence": 0.7031855724533651,
+        "probabilities": {
+          "chat": 0.09848763114613993,
+          "off_topic": 0.0069809718976556225,
+          "order": 0.7361649532918801,
+          "modify_order": 0.0790579054078655,
+          "cancel_order": 0.017709616456117176,
+          "menu_search": 0.01863946309253206,
+          "restaurant_info": 0.002833708721664058,
+          "recommendation": 0.0356671009023943,
+          "feedback": 0.004458649083751339
+        },
+        "error_type": null
+      }
+    ],
+    "existing_llm": [
+      {
+        "id": "en-order-001",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 3873.71,
+        "error_type": null
+      },
+      {
+        "id": "fr-order-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 303.31,
+        "error_type": null
+      },
+      {
+        "id": "en-order-002",
+        "language": "English",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 230.0,
+        "error_type": null
+      },
+      {
+        "id": "fr-order-002",
+        "language": "French",
+        "expected": "order",
+        "actual": "modify_order",
+        "latency_ms": 2356.41,
+        "error_type": null
+      },
+      {
+        "id": "fr-order-003",
+        "language": "French",
+        "expected": "order",
+        "actual": "order",
+        "latency_ms": 435.86,
+        "error_type": null
+      },
+      {
+        "id": "en-modify-001",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 490.59,
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-001",
+        "language": "French",
+        "expected": "order",
+        "actual": "modify_order",
+        "latency_ms": 438.37,
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-002",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 531.73,
+        "error_type": null
+      },
+      {
+        "id": "en-modify-002",
+        "language": "English",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 313.6,
+        "error_type": null
+      },
+      {
+        "id": "fr-modify-003",
+        "language": "French",
+        "expected": "modify_order",
+        "actual": "modify_order",
+        "latency_ms": 439.78,
+        "error_type": null
+      },
+      {
+        "id": "en-cancel-001",
+        "language": "English",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 415.75,
+        "error_type": null
+      },
+      {
+        "id": "fr-cancel-001",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 232.51,
+        "error_type": null
+      },
+      {
+        "id": "fr-cancel-002",
+        "language": "French",
+        "expected": "cancel_order",
+        "actual": "cancel_order",
+        "latency_ms": 269.37,
+        "error_type": null
+      },
+      {
+        "id": "en-menu-001",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 253.42,
+        "error_type": null
+      },
+      {
+        "id": "fr-menu-001",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 282.23,
+        "error_type": null
+      },
+      {
+        "id": "fr-menu-002",
+        "language": "French",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 244.76,
+        "error_type": null
+      },
+      {
+        "id": "en-menu-002",
+        "language": "English",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 430.07,
+        "error_type": null
+      },
+      {
+        "id": "en-info-001",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 443.93,
+        "error_type": null
+      },
+      {
+        "id": "fr-info-001",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 432.79,
+        "error_type": null
+      },
+      {
+        "id": "fr-info-002",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 342.33,
+        "error_type": null
+      },
+      {
+        "id": "fr-info-003",
+        "language": "French",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 261.12,
+        "error_type": null
+      },
+      {
+        "id": "en-info-002",
+        "language": "English",
+        "expected": "restaurant_info",
+        "actual": "restaurant_info",
+        "latency_ms": 305.3,
+        "error_type": null
+      },
+      {
+        "id": "en-recommend-001",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 455.82,
+        "error_type": null
+      },
+      {
+        "id": "fr-recommend-001",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 266.68,
+        "error_type": null
+      },
+      {
+        "id": "fr-recommend-002",
+        "language": "French",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 433.2,
+        "error_type": null
+      },
+      {
+        "id": "en-recommend-002",
+        "language": "English",
+        "expected": "recommendation",
+        "actual": "recommendation",
+        "latency_ms": 435.6,
+        "error_type": null
+      },
+      {
+        "id": "en-feedback-001",
+        "language": "English",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 428.0,
+        "error_type": null
+      },
+      {
+        "id": "fr-feedback-001",
+        "language": "French",
+        "expected": "feedback",
+        "actual": "feedback",
+        "latency_ms": 445.18,
+        "error_type": null
+      },
+      {
+        "id": "en-chat-001",
+        "language": "English",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 446.18,
+        "error_type": null
+      },
+      {
+        "id": "fr-chat-001",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 220.07,
+        "error_type": null
+      },
+      {
+        "id": "en-chat-002",
+        "language": "English",
+        "expected": "chat",
+        "actual": "menu_search",
+        "latency_ms": 2459.15,
+        "error_type": null
+      },
+      {
+        "id": "fr-chat-002",
+        "language": "French",
+        "expected": "chat",
+        "actual": "chat",
+        "latency_ms": 2606.84,
+        "error_type": null
+      },
+      {
+        "id": "mix-chat-001",
+        "language": "Mixed",
+        "expected": "menu_search",
+        "actual": "menu_search",
+        "latency_ms": 2657.14,
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-001",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 2399.18,
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-002",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 2585.94,
+        "error_type": null
+      },
+      {
+        "id": "en-offtopic-003",
+        "language": "English",
+        "expected": "off_topic",
+        "actual": "off_topic",
+        "latency_ms": 2568.24,
+        "error_type": null
+      },
+      {
+        "id": "fr-offtopic-001",
+        "language": "French",
+        "expected": "llm_required",
+        "actual": "off_topic",
+        "latency_ms": 2388.85,
+        "error_type": null
+      },
+      {
+        "id": "ambiguous-001",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": "order",
+        "latency_ms": 2447.5,
+        "error_type": null
+      },
+      {
+        "id": "ambiguous-002",
+        "language": "Ambiguous",
+        "expected": "llm_required",
+        "actual": "order",
+        "latency_ms": 2426.14,
+        "error_type": null
+      }
+    ]
+  },
+  "decision_reported_cost_total": 0.0
+}

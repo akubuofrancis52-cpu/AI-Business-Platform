@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
+import os
 import time
+from threading import Lock
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -12,6 +15,52 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from database.db import db
 from models.rate_limit_bucket import RateLimitBucket
+
+logger = logging.getLogger(__name__)
+_REDIS_CLIENT = None
+_REDIS_CLIENT_URL = None
+_REDIS_CLIENT_LOCK = Lock()
+_REDIS_INCREMENT_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return count
+"""
+
+
+def _consume_redis_rate_limit(*, redis_url, bucket_key, remaining_ms):
+    """Use one atomic Redis script and a process-wide pooled client."""
+    global _REDIS_CLIENT, _REDIS_CLIENT_URL
+    try:
+        from redis import Redis
+        from redis.exceptions import RedisError
+    except ImportError as exc:
+        raise RuntimeError("REDIS_URL is set but the redis package is unavailable.") from exc
+
+    with _REDIS_CLIENT_LOCK:
+        if _REDIS_CLIENT is None or _REDIS_CLIENT_URL != redis_url:
+            _REDIS_CLIENT = Redis.from_url(
+                redis_url,
+                socket_connect_timeout=0.35,
+                socket_timeout=0.35,
+                health_check_interval=30,
+                decode_responses=False,
+            )
+            _REDIS_CLIENT_URL = redis_url
+        client = _REDIS_CLIENT
+
+    try:
+        count = client.eval(
+            _REDIS_INCREMENT_SCRIPT,
+            1,
+            f"elyro:rate:v1:{bucket_key}",
+            max(1, remaining_ms),
+        )
+    except RedisError:
+        logger.warning("Redis rate limiter unavailable; falling back to persistent DB counter.")
+        return None
+    return int(count)
 
 
 def consume_rate_limit(
@@ -39,6 +88,17 @@ def consume_rate_limit(
         secret_key.encode("utf-8"), material, hashlib.sha256
     ).hexdigest()
 
+    redis_url = os.environ.get("REDIS_URL", "").strip()
+    if redis_url:
+        redis_count = _consume_redis_rate_limit(
+            redis_url=redis_url,
+            bucket_key=bucket_key,
+            remaining_ms=(window_epoch + window_seconds - now_epoch) * 1000,
+        )
+        if redis_count is not None:
+            retry_after = max(1, window_epoch + window_seconds - now_epoch)
+            return redis_count <= limit, retry_after, redis_count
+
     dialect = db.engine.dialect.name
     insert_factory = (
         postgres_insert if dialect == "postgresql"
@@ -62,12 +122,20 @@ def consume_rate_limit(
             "updated_at": now,
         },
     )
-    db.session.execute(statement)
-    count = db.session.execute(
-        select(RateLimitBucket.request_count).where(
-            RateLimitBucket.bucket_key == bucket_key
-        )
-    ).scalar_one()
+    # PostgreSQL/SQLite RETURNING gives the updated count in the same
+    # statement. The former INSERT/UPDATE + SELECT + COMMIT path required
+    # three network exchanges on remote PostgreSQL for every limited request.
+    if dialect in {"postgresql", "sqlite"}:
+        count = db.session.execute(
+            statement.returning(RateLimitBucket.request_count)
+        ).scalar_one()
+    else:  # Defensive fallback if another supported dialect is added later.
+        db.session.execute(statement)
+        count = db.session.execute(
+            select(RateLimitBucket.request_count).where(
+                RateLimitBucket.bucket_key == bucket_key
+            )
+        ).scalar_one()
     db.session.commit()
 
     retry_after = max(1, window_epoch + window_seconds - now_epoch)

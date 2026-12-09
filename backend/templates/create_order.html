@@ -1,10 +1,10 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
 {% block title %}
 Create Order
 {% endblock %}
 
-{% block content %}
+{% block workspace_content %}
 
 <div class="container mt-5">
 
@@ -14,27 +14,27 @@ Create Order
 
     <hr>
 
-    <form method="POST" id="manual-order-form">
+    <form method="POST" id="manual-order-form" class="card">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
         <div class="mb-3">
-            <label>Customer Name</label>
-            <input type="text" name="customer_name" class="form-control" required maxlength="100">
+            <label for="customer_name">Customer Name</label>
+            <input id="customer_name" type="text" name="customer_name" class="form-control" required maxlength="100" autocomplete="name">
         </div>
         <div class="mb-3">
-            <label>Customer Phone</label>
-            <input type="text" name="customer_phone" class="form-control" required maxlength="50">
+            <label for="customer_phone">Customer Phone</label>
+            <input id="customer_phone" type="tel" name="customer_phone" class="form-control" required maxlength="50" autocomplete="tel">
         </div>
         <div class="mb-3">
-            <label>Fulfilment</label>
+            <label for="fulfillment_type">Fulfilment</label>
             <select name="fulfillment_type" id="fulfillment_type" class="form-control" required>
                 {% if settings.delivery_enabled %}<option value="delivery">Delivery</option>{% endif %}
                 {% if settings.pickup_enabled %}<option value="pickup">Pickup</option>{% endif %}
             </select>
         </div>
         <div class="mb-3" id="delivery-address-group">
-            <label>Delivery Address</label>
-            <textarea name="delivery_address" id="delivery_address" class="form-control" maxlength="255"></textarea>
+            <label for="delivery_address">Delivery Address</label>
+            <textarea name="delivery_address" id="delivery_address" class="form-control" maxlength="255" autocomplete="street-address"></textarea>
         </div>
 
         <h3>Order items</h3>
@@ -42,18 +42,18 @@ Create Order
         <div id="order-items">
             <div class="row g-2 mb-2 order-item-row">
                 <div class="col-8">
-                    <select name="menu_item_id" class="form-control menu-item-select" required>
+                    <select name="menu_item_id" class="form-control menu-item-select" aria-label="Menu item" required>
                         <option value="">Choose menu item</option>
                         {% for item in menu_items %}<option value="{{ item.id }}" data-price="{{ item.price }}">{{ item.name }} — {{ item.price }} {{ currency }}</option>{% endfor %}
                     </select>
                 </div>
-                <div class="col-4"><input name="quantity" class="form-control" type="number" min="1" max="1000" value="1" required></div>
+                <div class="col-4"><input name="quantity" class="form-control" type="number" min="1" max="1000" value="1" aria-label="Quantity" required></div>
             </div>
         </div>
         <button type="button" class="btn btn-outline-primary mb-3" id="add-order-item">Add another item</button>
         <div class="mb-3">
-            <label>Items subtotal is calculated from current menu prices.</label>
-            <output id="order-subtotal" class="form-control">0 {{ currency }}</output>
+            <label for="order-subtotal">Items subtotal is calculated from current menu prices.</label>
+            <output id="order-subtotal" class="form-control" aria-live="polite" aria-atomic="true">0 {{ currency }}</output>
         </div>
         <button class="btn btn-success">Create Order</button>
         <a href="/business/{{ business.id }}/orders" class="btn btn-secondary">Cancel</a>

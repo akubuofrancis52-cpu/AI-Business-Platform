@@ -186,3 +186,69 @@ def test_restore_rejects_modified_backup_checksum(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError, match="checksum"):
         restore(backup, apply=True, confirmed_database=target.name)
+
+
+def test_redis_rate_limiter_uses_atomic_shared_counter(monkeypatch):
+    import services.rate_limiter as limiter
+
+    class FakeRedis:
+        def __init__(self):
+            self.counts = {}
+            self.calls = []
+
+        def eval(self, script, key_count, key, ttl_ms):
+            self.calls.append((script, key_count, key, ttl_ms))
+            self.counts[key] = self.counts.get(key, 0) + 1
+            return self.counts[key]
+
+    fake = FakeRedis()
+    monkeypatch.setenv("REDIS_URL", "redis://test.invalid/0")
+    monkeypatch.setattr(limiter, "_REDIS_CLIENT", fake)
+    monkeypatch.setattr(limiter, "_REDIS_CLIENT_URL", "redis://test.invalid/0")
+
+    with app.app_context():
+        first = consume_rate_limit(
+            secret_key=app.config["SECRET_KEY"], endpoint="redis-test",
+            remote_addr="192.0.2.25", limit=2, window_seconds=60,
+            now_epoch=180,
+        )
+        second = consume_rate_limit(
+            secret_key=app.config["SECRET_KEY"], endpoint="redis-test",
+            remote_addr="192.0.2.25", limit=2, window_seconds=60,
+            now_epoch=181,
+        )
+        third = consume_rate_limit(
+            secret_key=app.config["SECRET_KEY"], endpoint="redis-test",
+            remote_addr="192.0.2.25", limit=2, window_seconds=60,
+            now_epoch=182,
+        )
+
+    assert first == (True, 60, 1)
+    assert second == (True, 59, 2)
+    assert third == (False, 58, 3)
+    assert len(fake.calls) == 3
+    assert all(call[1] == 1 and call[2].startswith("elyro:rate:v1:") for call in fake.calls)
+    assert all(call[3] > 0 for call in fake.calls)
+
+
+def test_redis_rate_limiter_falls_back_to_database_when_redis_errors(monkeypatch):
+    import services.rate_limiter as limiter
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    class BrokenRedis:
+        def eval(self, *args, **kwargs):
+            raise RedisConnectionError("test outage")
+
+    monkeypatch.setenv("REDIS_URL", "redis://test.invalid/0")
+    monkeypatch.setattr(limiter, "_REDIS_CLIENT", BrokenRedis())
+    monkeypatch.setattr(limiter, "_REDIS_CLIENT_URL", "redis://test.invalid/0")
+    with app.app_context():
+        db.session.query(RateLimitBucket).delete()
+        db.session.commit()
+        result = consume_rate_limit(
+            secret_key=app.config["SECRET_KEY"], endpoint="redis-fallback",
+            remote_addr="192.0.2.26", limit=2, window_seconds=60,
+            now_epoch=180,
+        )
+        assert result == (True, 60, 1)
+        assert RateLimitBucket.query.count() == 1

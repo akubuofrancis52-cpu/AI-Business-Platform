@@ -101,3 +101,9 @@ def test_human_takeover_toggle_requires_csrf(csrf_enabled):
     )
     assert response.status_code == 400
     assert b"form session expired" in response.data
+
+
+def test_logout_requires_csrf_token(csrf_enabled):
+    response = app.test_client().post("/logout")
+    assert response.status_code == 400
+    assert b"form session expired" in response.data

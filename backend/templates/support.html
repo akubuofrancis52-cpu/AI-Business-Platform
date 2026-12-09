@@ -1,39 +1,51 @@
-{% extends "base.html" %}
-{% block title %}Contact Support • Botify{% endblock %}
-{% block content %}
-<section class="support-page">
-  <div class="support-hero-title">
-    <span class="eyebrow-pill centered"><span class="eyebrow-dot peach"></span>Botify Support</span>
-    <h1>Contact us</h1>
-    <p>Tell us what you need and we’ll help you get your workspace moving.</p>
-  </div>
+{% extends "portal_base.html" %}
+{% block title %}Contact Support · Serva{% endblock %}
+{% block portal_content %}
+<section class="support-page" aria-labelledby="support-page-title">
+    <header class="support-page-heading">
+        <p class="support-page-eyebrow">SERVA SUPPORT CENTER</p>
+        <h1 id="support-page-title">Let's get this sorted.</h1>
+        <p>Tell us what you need help with. We'll turn your message into a support ticket.</p>
+    </header>
 
-  <div class="support-card glass-deep shadow-float">
-    <div class="support-art" aria-hidden="true">
-      <div class="support-orb orb-one"></div><div class="support-orb orb-two"></div><div class="support-orb orb-three"></div>
-      <div class="paper-plane"><span></span></div>
-      <div class="flight-line line-one"></div><div class="flight-line line-two"></div>
-      <div class="support-art-copy"><span>Need a hand?</span><strong>Let’s get it sorted.</strong><small>Usually responds within one business day.</small></div>
-    </div>
-    <div class="support-form-pane">
-      <div class="support-form-head"><span class="eyebrow-pill"><span class="eyebrow-dot sky"></span>Send a message</span><h2>How can we help?</h2><p>Include the details and we’ll have the right context to help.</p></div>
-      <form method="POST" action="/support" class="premium-form support-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="form-grid-2">
-          <div class="field-group field-floating"><input id="support_name" name="name" type="text" placeholder=" " value="{{ request.form.get('name','') }}" required><label for="support_name">Name</label></div>
-          <div class="field-group field-floating"><input id="support_email" name="email" type="email" placeholder=" " value="{{ request.form.get('email','') }}" required><label for="support_email">Email address</label></div>
+    <section class="support-contact-card card" aria-labelledby="support-form-title">
+        <header class="support-card-heading">
+            <h2 id="support-form-title">Send us a message</h2>
+            <p>Share a few details so we can understand the issue and help you properly.</p>
+        </header>
+
+        <form method="POST" action="{{ url_for('support') }}" class="support-contact-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="support-field-grid">
+                <label for="support_name">Your name
+                    <input id="support_name" name="name" type="text" autocomplete="name" value="{{ request.form.get('name','') }}" placeholder="Enter your name" required>
+                </label>
+                <label for="support_email">Email address
+                    <input id="support_email" name="email" type="email" autocomplete="email" value="{{ request.form.get('email','') }}" placeholder="you@example.com" required>
+                </label>
+            </div>
+
+            <label for="support_subject">Subject
+                <input id="support_subject" name="subject" type="text" value="{{ request.form.get('subject','') }}" maxlength="200" placeholder="What do you need help with?" required>
+            </label>
+
+            <label for="support_message">How can we help?
+                <textarea id="support_message" name="message" rows="6" placeholder="Describe what happened and what you were trying to do..." required>{{ request.form.get('message','') }}</textarea>
+            </label>
+
+            <div class="support-form-footer">
+                <p>Your message will be saved as a support ticket.</p>
+                <button type="submit" class="support-submit-btn">Send message</button>
+            </div>
+        </form>
+
+        {% if session.get('user_id') %}
+        <div class="support-ticket-link">
+            <span>Already contacted us?</span>
+            <a href="{{ url_for('my_support_tickets') }}">View your support tickets</a>
         </div>
-        <div class="field-group field-floating"><input id="support_subject" name="subject" type="text" placeholder=" " value="{{ request.form.get('subject','') }}" required><label for="support_subject">Subject</label></div>
-        <div class="field-group field-floating"><textarea id="support_message" name="message" placeholder=" " rows="6" required>{{ request.form.get('message','') }}</textarea><label for="support_message">Message</label></div>
-        <button type="submit" class="btn-dark btn-wide support-submit magnetic-target"><span>Send message</span><b>→</b></button>
-      </form>
-      {% if session.get("user_id") %}
-      <div class="support-ticket-link"><a href="{{ url_for('my_support_tickets') }}">View my support tickets →</a></div>
-      {% endif %}
-      <div class="support-socials" aria-label="Support links">
-        <a href="#" aria-label="Community">f</a><a href="#" aria-label="Updates">𝕏</a><a href="#" aria-label="Instagram">◎</a>
-      </div>
-    </div>
-  </div>
+        {% endif %}
+    </section>
 </section>
 {% endblock %}

@@ -59,11 +59,22 @@ BLOCKED_EXTERNAL_KEYS = (
     "SMTP_USERNAME",
     "SMTP_PASSWORD",
     "SUPPORT_EMAIL",
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_MESSAGING_SERVICE_SID",
+    "TWILIO_FROM_NUMBER",
 )
 for key in BLOCKED_EXTERNAL_KEYS:
     os.environ[key] = ""
 
 os.environ["PAYDUNYA_MODE"] = "sandbox"
+# Keep a small warm connection pool available for local dashboard benchmarks.
+# Production can tune these independently to its worker count and DB limits.
+os.environ.setdefault("DB_POOL_SIZE", "5")
+os.environ.setdefault("DB_MAX_OVERFLOW", "2")
+os.environ.setdefault("DB_POOL_TIMEOUT", "5")
+os.environ.setdefault("DB_POOL_RECYCLE", "1800")
+os.environ.setdefault("DB_CONNECT_TIMEOUT", "8")
 os.environ["FLASK_DEBUG"] = "false"
 # This launcher binds to loopback HTTP for local staging verification.
 # Real HTTPS staging deployments must set SESSION_COOKIE_SECURE=true.
@@ -84,6 +95,8 @@ from app import app, db
 
 # Keep staging login cookies separate from the normal local app.
 app.config["SESSION_COOKIE_NAME"] = "botify_staging_session"
+# This launcher binds to loopback HTTP only; public staging keeps HTTPS URLs.
+app.config["PREFERRED_URL_SCHEME"] = "http"
 
 with app.app_context():
     actual_url = db.engine.url
@@ -198,6 +211,22 @@ with app.app_context():
 
         changes = upgrade(db.engine)
         print("Human supervision migration complete.")
+        print("Schema changes:", ", ".join(changes) if changes else "none")
+        raise SystemExit(0)
+
+    if "--migrate-business-demo-flag" in sys.argv:
+        from migrations.add_business_demo_flag import upgrade
+
+        changes = upgrade(db.engine)
+        print("Business demo-flag migration complete.")
+        print("Schema changes:", ", ".join(changes) if changes else "none")
+        raise SystemExit(0)
+
+    if "--migrate-auth-otp" in sys.argv:
+        from migrations.add_auth_otp import upgrade
+
+        changes = upgrade(db.engine)
+        print("Account recovery and phone verification migration complete.")
         print("Schema changes:", ", ".join(changes) if changes else "none")
         raise SystemExit(0)
 

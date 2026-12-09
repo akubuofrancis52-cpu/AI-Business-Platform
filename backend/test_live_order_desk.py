@@ -118,6 +118,16 @@ def test_live_order_desk_rejects_acknowledgement_after_order_leaves_pending():
 def test_business_dashboard_renders_live_order_desk():
     with app.app_context():
         owner_id, business_id, _, _, _, _ = _seed_business_and_orders()
+        db.session.add(Order(
+            customer_name="Paid Today",
+            customer_phone="+22960000005",
+            total_price=5000,
+            status="Completed",
+            payment_status="Paid",
+            business_id=business_id,
+            created_at=datetime.now(timezone.utc),
+        ))
+        db.session.commit()
 
     client = app.test_client()
     with client.session_transaction() as current:
@@ -128,3 +138,15 @@ def test_business_dashboard_renders_live_order_desk():
     assert b"Live Order Desk" in response.data
     assert b"Enable alert sound" in response.data
     assert b"acknowledge" in response.data.lower()
+    # The restaurant-first workspace exposes real operational metrics and
+    # navigation while preserving the existing live-order desk.
+    assert b"RESTAURANT ADMIN" in response.data
+    assert b"Orders Today" in response.data
+    assert b"Paid Revenue Today" in response.data
+    assert b"Awaiting Acknowledgement" in response.data
+    assert b"Available Menu Items" in response.data
+    assert b"WhatsApp inbox" in response.data
+    assert b"Allergen safety" in response.data
+    assert b"5,000" in response.data
+    assert b"1 confirmed paid orders" in response.data
+    assert b"Awaiting Acknowledgement" in response.data

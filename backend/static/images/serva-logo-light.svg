@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 330" role="img" aria-labelledby="title desc"><title id="title">Serva</title><desc id="desc">Serva, Restaurant Operating System. An orange-red gradient S with a serving cloche at its center.</desc><defs><linearGradient id="serva-orange" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb000"/><stop offset=".48" stop-color="#ff5b19"/><stop offset="1" stop-color="#e92325"/></linearGradient></defs>
+<g transform="translate(0 0)">
+<!-- Custom S ribbon with a serving dome cut into its center, matching the supplied brand artwork -->
+<path fill="url(#serva-orange)" d="M105 8H219c10 0 16 8 12 18l-14 38c-8 21-22 33-44 38l-15 4c34 12 54 41 54 77 0 50-39 85-91 85H16c-12 0-18-9-13-20l18-39c10-22 25-34 49-39l18-4C54 151 34 122 34 88 34 43 63 8 105 8Z" transform="translate(0 0) scale(.94 .94)"/>
+<!-- Dome and serving line are negative-space white, intentionally crisp at small sizes -->
+<path fill="#fff" d="M101 102c0-26 22-47 49-47s49 21 49 47z"/>
+<rect x="91" y="109" width="118" height="15" rx="7.5" fill="#fff"/>
+<circle cx="150" cy="48" r="11" fill="#fff"/>
+</g>
+<text x="310" y="258" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="98" font-weight="750" letter-spacing="-5" fill="#fff">Serva</text><text x="449" y="194" font-family="Inter, sans-serif" font-size="15" fill="#fff">TM</text>
+<text x="310" y="294" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif" font-size="20" font-weight="500" letter-spacing="8" fill="#c6c6c6">RESTAURANT OPERATING SYSTEM</text></svg>

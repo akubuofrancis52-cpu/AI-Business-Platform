@@ -223,3 +223,95 @@ def test_pending_preview_message_displays_addons_instructions_and_tax():
         assert "No onions" in message
         assert "Tax (10%)" in message
         assert "Total:" in message
+
+def test_quantity_followup_respects_read_only_playground_context():
+    from services.ai.execution_context import ORDER_MUTATIONS_ALLOWED
+
+    with app.app_context():
+        business, customer, _menu, pending = _pending_context()
+        before_items = pending.items_json
+        before_total = pending.total_price
+
+        permission_token = ORDER_MUTATIONS_ALLOWED.set(False)
+        try:
+            result = agent.update_pending_order_quantity(
+                business.id, customer.phone, "make it 2"
+            )
+        finally:
+            ORDER_MUTATIONS_ALLOWED.reset(permission_token)
+
+        assert result is None
+        db.session.refresh(pending)
+        assert pending.items_json == before_items
+        assert pending.total_price == before_total
+
+def test_pending_edit_does_not_overwrite_newer_preview_after_extraction(monkeypatch):
+    with app.app_context():
+        business, customer, _menu, pending = _pending_context()
+
+        def competing_edit(business_id, message):
+            current = db.session.get(PendingOrder, pending.id)
+            newer_items = json.loads(current.items_json)
+            newer_items[0]["quantity"] = 2
+            newer_items[0]["subtotal"] = 6000
+            current.items_json = json.dumps(newer_items)
+            from services.order_pricing import recalculate_record_totals
+            recalculate_record_totals(current, 6000)
+            db.session.commit()
+            return {
+                "items": [{
+                    "name": "Chicken Burger", "quantity": 1,
+                    "price": 3000, "base_price": 3000,
+                    "modifiers": [], "special_instructions": "",
+                    "subtotal": 3000,
+                }],
+                "unmatched": [], "total": 3000,
+            }
+
+        monkeypatch.setattr(order_extractor, "extract_order", competing_edit)
+        result = agent.modify_pending_order(
+            business.id, customer.phone, "add chicken burger", "English"
+        )
+
+        assert result["type"] == "response"
+        assert "changed while" in result["message"].lower()
+        db.session.refresh(pending)
+        saved_items = json.loads(pending.items_json)
+        assert len(saved_items) == 1
+        assert saved_items[0]["quantity"] == 2
+
+
+def test_quantity_edit_does_not_overwrite_newer_preview_after_extraction(monkeypatch):
+    with app.app_context():
+        business, customer, _menu, pending = _pending_context()
+
+        def competing_edit(business_id, message):
+            current = db.session.get(PendingOrder, pending.id)
+            newer_items = json.loads(current.items_json)
+            newer_items[0]["quantity"] = 2
+            newer_items[0]["subtotal"] = 6000
+            current.items_json = json.dumps(newer_items)
+            from services.order_pricing import recalculate_record_totals
+            recalculate_record_totals(current, 6000)
+            db.session.commit()
+            return {
+                "items": [{
+                    "name": "Chicken Burger", "quantity": 3,
+                    "price": 3000, "base_price": 3000,
+                    "modifiers": [], "special_instructions": "",
+                    "subtotal": 9000,
+                }],
+                "unmatched": [], "total": 9000,
+            }
+
+        monkeypatch.setattr(order_extractor, "extract_order", competing_edit)
+        result = agent.update_pending_order_quantity(
+            business.id, customer.phone, "make it 3 Chicken Burger"
+        )
+
+        assert result["type"] == "response"
+        assert "changed while" in result["message"].lower()
+        db.session.refresh(pending)
+        saved_items = json.loads(pending.items_json)
+        assert len(saved_items) == 1
+        assert saved_items[0]["quantity"] == 2

@@ -84,3 +84,31 @@ def resolve_csrf_enabled(
             "CSRF protection cannot be disabled in production/staging."
         )
     return enabled
+
+
+def resolve_rate_limits_enabled(
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Resolve public rate limiting, requiring it in staging and production."""
+    source = os.environ if environ is None else environ
+    app_env = str(source.get("APP_ENV", "development")).strip().lower()
+    raw = source.get("RATE_LIMITS_ENABLED")
+
+    if raw is None or not str(raw).strip():
+        enabled = True
+    else:
+        value = str(raw).strip().lower()
+        if value in {"1", "true", "yes", "on"}:
+            enabled = True
+        elif value in {"0", "false", "no", "off"}:
+            enabled = False
+        else:
+            raise SecurityConfigurationError(
+                "RATE_LIMITS_ENABLED must be set to true or false."
+            )
+
+    if app_env in {"production", "prod", "staging"} and not enabled:
+        raise SecurityConfigurationError(
+            "RATE_LIMITS_ENABLED cannot be disabled in production/staging."
+        )
+    return enabled

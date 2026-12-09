@@ -127,6 +127,12 @@ for _key in (
     "SMTP_HOST",
     "SMTP_USERNAME",
     "SMTP_PASSWORD",
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_API_KEY_SID",
+    "TWILIO_API_KEY_SECRET",
+    "TWILIO_MESSAGING_SERVICE_SID",
+    "TWILIO_FROM_NUMBER",
 ):
     os.environ[_key] = ""
 
@@ -166,6 +172,7 @@ def isolated_database():
 
     # Import all current model modules before create_all().
     import models.user  # noqa: F401
+    import models.auth_otp  # noqa: F401
     import models.business  # noqa: F401
     import models.business_settings  # noqa: F401
     import models.menu  # noqa: F401
@@ -174,6 +181,7 @@ def isolated_database():
     import models.customer_interaction  # noqa: F401
     import models.ingredient  # noqa: F401
     import models.menu_ingredient  # noqa: F401
+    import models.allergen  # noqa: F401
     import models.order  # noqa: F401
     import models.order_item  # noqa: F401
     import models.pending_order  # noqa: F401

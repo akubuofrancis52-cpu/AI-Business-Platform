@@ -71,6 +71,12 @@ class OpenAIProvider(AIProvider):
                     "OPENROUTER_MODEL",
                     "openrouter/free",
                 )
+                # Vision failover is opt-in because not every OpenRouter model
+                # supports image input. Never assume the text fallback is multimodal.
+                self.vision_fallback_model = os.getenv(
+                    "OPENROUTER_VISION_MODEL",
+                    "",
+                ).strip()
 
         elif self.openrouter_api_key:
 
@@ -85,6 +91,10 @@ class OpenAIProvider(AIProvider):
                 "OPENROUTER_MODEL",
                 "openrouter/free",
             )
+            self.vision_fallback_model = os.getenv(
+                "OPENROUTER_VISION_MODEL",
+                "",
+            ).strip()
 
         else:
 
@@ -243,149 +253,162 @@ class OpenAIProvider(AIProvider):
                     "AI generation failed on the primary and fallback providers."
                 ) from fallback_error
 
+    def _analyze_image_with_client(
+        self,
+        client,
+        provider_name,
+        model,
+        messages,
+        max_tokens,
+    ):
+        """Run a bounded image request against one explicitly selected model."""
+        request_kwargs = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+        }
+        if provider_name == "Groq":
+            request_kwargs["reasoning_effort"] = "none"
+
+        started = time.perf_counter()
+        last_error = None
+        for attempt in range(2):
+            try:
+                response = client.chat.completions.create(**request_kwargs)
+                choices = getattr(response, "choices", None) or []
+                content = (
+                    getattr(choices[0].message, "content", None)
+                    if choices else None
+                )
+                content = str(content or "").strip()
+                if "<think>" in content:
+                    content = content.split("<think>", 1)[0].strip()
+                if not content:
+                    raise RuntimeError("The vision model returned no usable final text.")
+
+                elapsed = time.perf_counter() - started
+                _provider_event(
+                    "ai_provider_request_completed",
+                    provider=provider_name,
+                    model=model,
+                    duration_ms=elapsed * 1000,
+                    outcome="success",
+                    attempt_count=attempt + 1,
+                    stage="vision",
+                )
+                logger.warning(
+                    "[PERF] %s vision %.2fs model=%s",
+                    provider_name,
+                    elapsed,
+                    model,
+                )
+                return content
+            except Exception as exc:
+                last_error = exc
+                if attempt == 0:
+                    logger.warning(
+                        "%s vision request failed; retrying once (%s).",
+                        provider_name,
+                        type(exc).__name__,
+                    )
+
+        elapsed = time.perf_counter() - started
+        _provider_event(
+            "ai_provider_request_failed",
+            provider=provider_name,
+            model=model,
+            duration_ms=elapsed * 1000,
+            outcome="error",
+            attempt_count=2,
+            error_type=type(last_error).__name__ if last_error else "RuntimeError",
+            stage="vision",
+        )
+        raise RuntimeError(
+            f"{provider_name} vision request failed after retry."
+        ) from last_error
+
     def analyze_image(
         self,
         image_data_url,
         prompt,
         max_tokens=220,
     ):
-        """
-        Analyze an image using a Groq vision-capable model.
-
-        Uses non-thinking mode so that internal reasoning is
-        not returned as visible text.
-        """
-
+        """Analyze an image with Groq and optionally fail over to configured OpenRouter vision."""
         if not image_data_url:
-            raise ValueError(
-                "Image data URL is required."
-            )
+            raise ValueError("Image data URL is required.")
 
-        if self.provider_name != "Groq":
-            raise RuntimeError(
-                "Vision image analysis currently "
-                "requires the Groq provider."
-            )
+        messages = [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": str(prompt)},
+                {"type": "image_url", "image_url": {"url": image_data_url}},
+            ],
+        }]
 
-        vision_model = os.getenv(
-            "GROQ_VISION_MODEL",
-            "qwen/qwen3.6-27b",
-        )
-
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": str(prompt),
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": image_data_url,
-                        },
-                    },
-                ],
-            }
-        ]
-
-        try:
-
-            ai_start = time.perf_counter()
-
-            response = (
-                self.client
-                .chat
-                .completions
-                .create(
-                    model=vision_model,
-                    messages=messages,
-                    max_tokens=max_tokens,
-                    reasoning_effort="none",
-                )
-            )
-
-            if not response.choices:
-
-                raise RuntimeError(
-                    "The vision model returned "
-                    "no choices."
-                )
-
-            content = (
-                response.choices[0]
-                .message
-                .content
-                or ""
+        if self.provider_name == "Groq":
+            vision_model = os.getenv(
+                "GROQ_VISION_MODEL",
+                "qwen/qwen3.8-27b",
             ).strip()
+            try:
+                return self._analyze_image_with_client(
+                    self.client,
+                    "Groq",
+                    vision_model,
+                    messages,
+                    max_tokens,
+                )
+            except Exception as primary_error:
+                # The text fallback model is not assumed to support images.
+                # Fail over only when a dedicated multimodal model is configured.
+                if not self.fallback_client or not self.vision_fallback_model:
+                    logger.exception(
+                        "Groq vision failed and no explicit OpenRouter vision fallback is configured."
+                    )
+                    raise RuntimeError(
+                        "Groq vision failed and no explicit OpenRouter vision fallback "
+                        f"is configured: {primary_error}"
+                    ) from primary_error
 
-            if not content:
+                logger.warning(
+                    "Groq vision failed; attempting configured OpenRouter vision fallback."
+                )
+                _provider_event(
+                    "ai_provider_failover_started",
+                    provider="Groq",
+                    model=vision_model,
+                    outcome="fallback_started",
+                    fallback_provider="OpenRouter",
+                    fallback_model=self.vision_fallback_model,
+                    stage="vision",
+                )
+                try:
+                    return self._analyze_image_with_client(
+                        self.fallback_client,
+                        "OpenRouter",
+                        self.vision_fallback_model,
+                        messages,
+                        max_tokens,
+                    )
+                except Exception as fallback_error:
+                    logger.exception("OpenRouter vision fallback also failed.")
+                    raise RuntimeError(
+                        "Vision analysis failed on the primary and fallback providers."
+                    ) from fallback_error
 
+        if self.provider_name == "OpenRouter":
+            if not self.vision_fallback_model:
                 raise RuntimeError(
-                    "The vision model returned "
-                    "empty text."
+                    "OpenRouter vision requires OPENROUTER_VISION_MODEL to be configured."
                 )
-
-            # Defensive cleanup in case a provider/model
-            # still returns reasoning tags.
-            if "<think>" in content:
-
-                content = (
-                    content.split(
-                        "<think>",
-                        1
-                    )[0]
-                    .strip()
-                )
-
-            if not content:
-
-                raise RuntimeError(
-                    "The vision model returned "
-                    "no usable final text."
-                )
-
-            elapsed = (
-                time.perf_counter()
-                - ai_start
-            )
-            _provider_event(
-                "ai_provider_request_completed",
-                provider=self.provider_name,
-                model=vision_model,
-                duration_ms=elapsed * 1000,
-                outcome="success",
-                attempt_count=1,
-                stage="vision",
+            return self._analyze_image_with_client(
+                self.client,
+                "OpenRouter",
+                self.vision_fallback_model,
+                messages,
+                max_tokens,
             )
 
-            logger.warning(
-                "[PERF] %s vision %.2fs model=%s",
-                self.provider_name,
-                elapsed,
-                vision_model,
-            )
-
-            return content
-
-        except Exception as exc:
-
-            _provider_event(
-                "ai_provider_request_failed",
-                provider=self.provider_name,
-                model=vision_model,
-                outcome="error",
-                error_type=type(exc).__name__,
-                stage="vision",
-            )
-            logger.exception(
-                "%s vision request failed",
-                self.provider_name,
-            )
-
-            raise RuntimeError(
-                f"{self.provider_name} "
-                f"vision request failed: {exc}"
-            ) from exc
-
+        raise RuntimeError(
+            f"Vision image analysis is not supported by provider {self.provider_name}."
+        )

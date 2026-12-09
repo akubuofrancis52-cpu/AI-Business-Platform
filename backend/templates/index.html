@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Botify • AI Business Platform{% endblock %}
+{% block title %}Serva — The Operating System for Restaurants{% endblock %}
 
 {% block content %}
 <section class="landing-page">
@@ -7,9 +7,9 @@
     <div class="landing-shell">
 
         <div class="landing-badges reveal">
-            <span>AI-powered</span>
-            <span>Built for business</span>
-            <span>Ships fast</span>
+            <span>Made for restaurants</span>
+            <span>AI-assisted service</span>
+            <span>One connected workspace</span>
         </div>
 
         <div class="landing-hero">
@@ -18,18 +18,18 @@
 
                 <div class="eyebrow-pill">
                     <span class="eyebrow-dot mint"></span>
-                    AI Business Platform
+                    THE RESTAURANT OPERATING SYSTEM
                 </div>
 
                 <h1>
-                    Let your business<br>
-                    <em>run itself.</em>
+                    Run your restaurant.<br>
+                    <em>Not the chaos.</em>
                 </h1>
 
                 <p>
-                    Botify turns conversations into customers,
-                    orders and repeat business — with an AI
-                    assistant that works around the clock.
+                    Serva brings WhatsApp orders, your menu, customers,
+                    team operations and an AI restaurant assistant into
+                    one clear workspace.
                 </p>
 
                 <div class="hero-actions">
@@ -50,7 +50,7 @@
                             href="/register"
                             class="btn-dark magnetic-target"
                         >
-                            Start building
+                            Get started
                             <b>↗</b>
                         </a>
 
@@ -115,7 +115,7 @@
                         </span>
 
                         <span>
-                            BOTIFY / LIVE
+                            Serva / LIVE
                         </span>
 
                     </div>
@@ -123,17 +123,16 @@
                     <div class="stage-content">
 
                         <div class="stage-avatar">
-                            B
+                            <img src="{{ url_for('static', filename='images/serva-mark.svg') }}" alt="" width="30" height="26">
                         </div>
 
                         <div>
                             <small>
-                                AI assistant
+                                SERVA RESTAURANT ASSISTANT
                             </small>
 
                             <strong>
-                                Good evening.
-                                How can I help?
+                                Welcome. What would you like to order?
                             </strong>
                         </div>
 
@@ -141,7 +140,7 @@
 
                     <div class="stage-message">
                         <span>
-                            Customer wants to place an order
+                            New customer order
                         </span>
 
                         <b>
@@ -158,11 +157,11 @@
                     <div class="stage-footer">
 
                         <span>
-                            Response time
+                            Order workflow
                         </span>
 
                         <strong>
-                            &lt; 2 sec
+                            Captured
                         </strong>
 
                     </div>
@@ -182,7 +181,7 @@
                 >
                     <span>✓</span>
                     <strong>Order captured</strong>
-                    <small>₦12,500</small>
+                    <small>Ready for review</small>
                 </div>
 
                 <div class="stage-ring ring-one"></div>
@@ -196,17 +195,17 @@
         <div class="landing-marquee">
 
             <div>
-                CONVERSATIONS
+                WHATSAPP ORDERS
                 <span>✦</span>
-                ORDERS
+                MENU MANAGEMENT
                 <span>✦</span>
-                AUTOMATION
+                CUSTOMER CARE
                 <span>✦</span>
-                ANALYTICS
+                RESTAURANT OPERATIONS
                 <span>✦</span>
-                CONVERSATIONS
+                WHATSAPP ORDERS
                 <span>✦</span>
-                ORDERS
+                MENU MANAGEMENT
             </div>
 
         </div>
@@ -216,12 +215,12 @@
 
             <span class="eyebrow-pill">
                 <span class="eyebrow-dot sky"></span>
-                One calm command center
+                YOUR RESTAURANT, CONNECTED
             </span>
 
             <h2>
-                Everything your business needs,<br>
-                <em>without the busywork.</em>
+                From first message to fulfilled order,<br>
+                <em>keep every detail together.</em>
             </h2>
 
         </div>
@@ -242,12 +241,12 @@
                 </div>
 
                 <h3>
-                    AI conversations
+                    WhatsApp AI assistant
                 </h3>
 
                 <p>
-                    Give customers fast, natural answers
-                    while Botify keeps the context.
+                    Answer menu questions, understand requests
+                    and guide customers through ordering.
                 </p>
 
                 <a href="/register">
@@ -271,12 +270,12 @@
                 </div>
 
                 <h3>
-                    Orders, captured
+                    Orders in one place
                 </h3>
 
                 <p>
-                    Turn messages into structured orders
-                    instead of copying details by hand.
+                    Review incoming orders, track progress
+                    and keep your team on the same page.
                 </p>
 
                 <a href="/register">
@@ -300,12 +299,12 @@
                 </div>
 
                 <h3>
-                    Business control
+                    Menu and customer control
                 </h3>
 
                 <p>
-                    See customers, revenue and activity
-                    in a single polished workspace.
+                    Manage menu availability, customer details
+                    and restaurant performance together.
                 </p>
 
                 <a href="/register">
@@ -332,15 +331,14 @@
                 </span>
 
                 <h2>
-                    Talk to the restaurant AI<br>
-                    <em>before you build anything.</em>
+                    See how Serva handles<br>
+                    <em>a real restaurant conversation.</em>
                 </h2>
 
                 <p>
-                    Try the same restaurant assistant
-                    customers would use on WhatsApp.
-                    Explore the menu, ask questions,
-                    get recommendations and place an order.
+                    Explore a restaurant menu, ask questions,
+                    get item recommendations and walk through
+                    an AI-assisted ordering experience.
                 </p>
 
             </div>
@@ -368,8 +366,8 @@
                 </span>
 
                 <h2>
-                    Make the next customer<br>
-                    <em>feel effortless.</em>
+                    Give every order a clearer path<br>
+                    <em>from chat to kitchen.</em>
                 </h2>
 
             </div>
@@ -383,6 +381,15 @@
             </a>
 
         </div>
+
+        <footer class="serva-site-footer">
+            <a href="/" class="serva-footer-brand">
+                <img src="{{ url_for('static', filename='images/serva-mark.svg') }}" alt="" width="28" height="25">
+                <strong>SERVA</strong>
+            </a>
+            <span>The Operating System for Restaurants</span>
+            <div><a href="{{ url_for('about') }}">About</a><a href="{{ url_for('support') }}">Support</a><a href="/login">Sign in</a></div>
+        </footer>
 
     </div>
 

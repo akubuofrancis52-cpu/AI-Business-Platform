@@ -1,10 +1,14 @@
 import re
+import unicodedata
 from collections import Counter
 
 from database.db import db
 from models.customer import Customer
 from models.customer_preference import CustomerPreference
 from models.order import Order
+
+
+FULFILLED_ORDER_STATUSES = ("Delivered", "Completed")
 
 
 def _upsert_preference(
@@ -57,10 +61,10 @@ def learn_customer_preferences_from_order(order):
 
     completed_orders = (
         Order.query
-        .filter_by(
-            customer_id=order.customer_id,
-            business_id=order.business_id,
-            status="Completed",
+        .filter(
+            Order.customer_id == order.customer_id,
+            Order.business_id == order.business_id,
+            Order.status.in_(FULFILLED_ORDER_STATUSES),
         )
         .order_by(Order.id.asc())
         .all()
@@ -211,6 +215,31 @@ def extract_explicit_preference(message):
     normalized = text.lower()
 
     patterns = [
+        # Allergies are recorded as safety constraints, never as ordinary dislikes.
+        (
+            "explicit_allergy",
+            [
+                r"^(?:i am|i'm) allergic to (.+)$",
+                r"^i have an allergy to (.+)$",
+                r"^my allergies include (.+)$",
+                r"^je suis allergique (?:à|a|aux) (.+)$",
+                r"^j'ai une allergie à (.+)$",
+                r"^j'ai une allergie a (.+)$",
+                r"^mes allergies comprennent (.+)$",
+            ],
+        ),
+        (
+            "dietary_restriction",
+            [
+                r"^(?:i am|i'm) (vegan|vegetarian|pescatarian)$",
+                r"^i follow a (vegan|vegetarian|pescatarian) diet$",
+                r"^i don't eat (pork|beef|meat|dairy|gluten)$",
+                r"^i do not eat (pork|beef|meat|dairy|gluten)$",
+                r"^je suis (végétarien|végétarienne|vegetarien|vegetarienne|végétalien|végétalienne|vegetalien|vegetalienne|vegan)$",
+                r"^je ne mange pas de (porc|bœuf|boeuf|viande|produits laitiers|gluten)$",
+                r"^je ne consomme pas de (porc|bœuf|boeuf|viande|produits laitiers|gluten)$",
+            ],
+        ),
         (
             "explicit_dislike",
             [
@@ -419,10 +448,10 @@ def get_customer_relationship_stage(
 
     completed_order_count = (
         Order.query
-        .filter_by(
-            customer_id=customer_id,
-            business_id=business_id,
-            status="Completed",
+        .filter(
+            Order.customer_id == customer_id,
+            Order.business_id == business_id,
+            Order.status.in_(FULFILLED_ORDER_STATUSES),
         )
         .count()
     )
@@ -458,10 +487,10 @@ def get_customer_reengagement_status(
 
     completed_orders = (
         Order.query
-        .filter_by(
-            customer_id=customer_id,
-            business_id=business_id,
-            status="Completed",
+        .filter(
+            Order.customer_id == customer_id,
+            Order.business_id == business_id,
+            Order.status.in_(FULFILLED_ORDER_STATUSES),
         )
         .order_by(Order.id.desc())
         .all()
@@ -1008,3 +1037,206 @@ def preview_all_reengagements(
         })
 
     return results
+
+
+# Preference memory that customers may explicitly clear themselves.
+# Safety constraints are intentionally excluded and require a human review.
+CUSTOMER_CLEARABLE_MEMORY_TYPES = (
+    "explicit_like",
+    "explicit_dislike",
+    "explicit_preference",
+    "favorite_item",
+    "frequent_item",
+    "ordered_item",
+)
+CUSTOMER_SAFETY_MEMORY_TYPES = ("explicit_allergy", "dietary_restriction")
+
+
+def _normalize_memory_command(value):
+    value = str(value or "").strip().casefold()
+    value = "".join(
+        char for char in unicodedata.normalize("NFKD", value)
+        if not unicodedata.combining(char)
+    )
+    value = re.sub(r"(?<=\w)['’](?=\w)", "", value)
+    value = re.sub(r"[^\w\s]", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def extract_preference_forget_request(message):
+    """Recognize explicit requests to clear ordinary food-preference memory.
+
+    Broad personal-data/account deletion is deliberately not handled here;
+    that must be reviewed by a human so order and legal-retention records are
+    not silently or incorrectly erased.
+    """
+    normalized = _normalize_memory_command(message)
+    if not normalized:
+        return None
+
+    clear_all_patterns = (
+        r"^(?:please )?(?:forget|clear|delete|remove) (?:(?:all|everything) )?(?:of )?(?:my )?(?:food )?preferences?$",
+        r"^(?:oublie|efface|supprime|retire) (?:(?:toutes?|mes) )?(?:mes )?(?:preferences?)(?: alimentaires?)?$",
+        r"^(?:oublie|efface|supprime|retire) mes preferences alimentaires$",
+    )
+    if any(re.fullmatch(pattern, normalized, flags=re.IGNORECASE) for pattern in clear_all_patterns):
+        return {"scope": "all"}
+
+    specific_patterns = (
+        r"^(?:please )?forget (?:that )?i (?:like|love|prefer|dont like|do not like|hate) (.+)$",
+        r"^(?:please )?forget (?:my preference for|the preference for) (.+)$",
+        r"^(?:oublie|efface|supprime) (?:que )?j(?:aime|adore|prefere|deteste) (.+)$",
+        r"^(?:oublie|efface|supprime) (?:ma preference pour|la preference pour) (.+)$",
+    )
+    for pattern in specific_patterns:
+        match = re.fullmatch(pattern, normalized, flags=re.IGNORECASE)
+        if not match:
+            continue
+        value = _clean_explicit_preference(match.group(1))
+        if value:
+            return {"scope": "specific", "preference_value": value}
+    return None
+
+
+def _normalized_preference_value(value):
+    normalized = _normalize_memory_command(value)
+    # Remove only common leading articles; do not use fuzzy/substring matching
+    # because deleting the wrong preference would be surprising.
+    articles = ("the ", "a ", "an ", "le ", "la ", "les ", "un ", "une ", "des ", "du ", "de la ")
+    changed = True
+    while changed:
+        changed = False
+        for article in articles:
+            if normalized.startswith(article):
+                normalized = normalized[len(article):].strip()
+                changed = True
+                break
+    return normalized
+
+
+def forget_customer_preferences(customer, business_id, request_data):
+    """Delete only explicitly requested, tenant-scoped non-safety preferences.
+
+    The caller owns the transaction. This function flushes nothing and commits
+    nothing, allowing the enclosing message transaction to remain atomic.
+    """
+    if (
+        customer is None
+        or not business_id
+        or getattr(customer, "business_id", None) != business_id
+        or not isinstance(request_data, dict)
+    ):
+        return {"deleted_count": 0, "preserved_safety_count": 0}
+
+    query = CustomerPreference.query.filter(
+        CustomerPreference.customer_id == customer.id,
+        CustomerPreference.business_id == business_id,
+        CustomerPreference.preference_type.in_(CUSTOMER_CLEARABLE_MEMORY_TYPES),
+    )
+    existing = query.all()
+    if request_data.get("scope") == "all":
+        targets = existing
+    elif request_data.get("scope") == "specific":
+        requested_value = _normalized_preference_value(request_data.get("preference_value"))
+        if not requested_value:
+            targets = []
+        else:
+            targets = [
+                item for item in existing
+                if _normalized_preference_value(item.preference_value) == requested_value
+            ]
+    else:
+        targets = []
+
+    for item in targets:
+        db.session.delete(item)
+
+    preserved_safety_count = CustomerPreference.query.filter(
+        CustomerPreference.customer_id == customer.id,
+        CustomerPreference.business_id == business_id,
+        CustomerPreference.preference_type.in_(CUSTOMER_SAFETY_MEMORY_TYPES),
+    ).count()
+
+    return {
+        "deleted_count": len(targets),
+        "preserved_safety_count": preserved_safety_count,
+    }
+
+
+# Read-only memory context helpers used by the conversational agent.
+def build_customer_memory_context(
+    customer_id,
+    business_id,
+):
+    """Return compact durable customer memory for AI prompts."""
+
+    if not customer_id:
+        return "No customer memory available."
+
+    try:
+
+        preferences = (
+            CustomerPreference.query
+            .filter_by(
+                customer_id=customer_id,
+                business_id=business_id,
+            )
+            .all()
+        )
+        # Safety constraints must never be pushed out by ordinary favorites.
+        safety_types = {"explicit_allergy", "dietary_restriction"}
+        preferences.sort(
+            key=lambda item: (
+                0 if item.preference_type in safety_types else 1,
+                -(int(item.strength or 1)),
+                item.updated_at,
+            )
+        )
+        preferences = preferences[:12]
+
+        if not preferences:
+            return "No customer memory available."
+
+        lines = []
+
+        for preference in preferences:
+
+            value = str(preference.preference_value or "").strip()
+
+            if not value:
+                continue
+
+            preference_type = (
+                preference.preference_type
+                or "preference"
+            )
+
+            lines.append(
+                f"- {preference_type}: {value}"
+            )
+
+        return (
+            "\n".join(lines)
+            if lines
+            else "No customer memory available."
+        )
+
+    except Exception:
+
+        logger.exception(
+            "Failed to build customer memory context."
+        )
+
+        return "No customer memory available."
+
+def customer_has_food_safety_constraints(customer_id, business_id):
+    """Return whether this customer has an explicit allergy/dietary constraint."""
+    if not customer_id or not business_id:
+        return False
+    return CustomerPreference.query.filter(
+        CustomerPreference.customer_id == customer_id,
+        CustomerPreference.business_id == business_id,
+        CustomerPreference.preference_type.in_(
+            ("explicit_allergy", "dietary_restriction")
+        ),
+    ).first() is not None

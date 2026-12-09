@@ -1,18 +1,38 @@
-{% extends "base.html" %}
-{% block title %}Create Business • Botify{% endblock %}
-{% block content %}
-<div class="page-shell narrow-shell">
-    <section class="form-hero glass-deep shadow-float mesh-band creation-hero">
-        <span class="eyebrow-pill"><span class="eyebrow-dot peach"></span>New workspace</span>
-        <h1>Create your business.</h1>
-        <p>Give your AI assistant the business context it needs to start helping customers.</p>
-        <form method="POST" class="premium-form form-panel creation-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="field-group"><label for="name">Business name</label><input id="name" type="text" name="name" placeholder="e.g. Kamsi Kitchen" required></div>
-            <div class="field-group"><label for="business_type">Business type</label><select id="business_type" name="business_type"><option>Restaurant</option><option>Salon</option><option>Hotel</option><option>Pharmacy</option><option>Store</option></select></div>
-            <div class="form-grid-2"><div class="field-group"><label for="address">Address</label><input id="address" type="text" name="address" placeholder="Business address"></div><div class="field-group"><label for="phone">Phone</label><input id="phone" type="text" name="phone" placeholder="+229 …"></div></div>
-            <div class="form-actions"><button type="submit" class="btn-dark">Create business <span>↗</span></button><a href="/dashboard" class="btn-glass">Cancel</a></div>
-        </form>
-    </section>
-</div>
+{% extends "portal_base.html" %}
+{% block title %}Create Business · Serva{% endblock %}
+{% block portal_content %}
+<header class="portal-page-heading">
+    <div>
+        <p class="portal-kicker">NEW WORKSPACE</p>
+        <h1>Create your business</h1>
+        <p>Give your Serva assistant the restaurant context it needs to help customers.</p>
+    </div>
+</header>
+<section class="portal-form-card card" aria-labelledby="create-business-title">
+    <h2 id="create-business-title">Business information</h2>
+    <p>You can configure menus, taxes, hours and fulfilment after creating the workspace.</p>
+    <form method="POST" class="portal-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="name">Business name
+            <input id="name" type="text" name="name" placeholder="e.g. Kamsi Kitchen" autocomplete="organization" required>
+        </label>
+        <label for="business_type">Business type
+            <select id="business_type" name="business_type">
+                <option>Restaurant</option><option>Salon</option><option>Hotel</option><option>Pharmacy</option><option>Store</option>
+            </select>
+        </label>
+        <div class="field-grid">
+            <label for="address">Address
+                <input id="address" type="text" name="address" placeholder="Business address" autocomplete="street-address">
+            </label>
+            <label for="phone">Phone
+                <input id="phone" type="tel" name="phone" placeholder="+229 …" autocomplete="tel">
+            </label>
+        </div>
+        <div class="portal-form-actions">
+            <a href="{{ url_for('dashboard') }}" class="portal-secondary-btn">Cancel</a>
+            <button type="submit" class="portal-primary-btn">Create business <span aria-hidden="true">↗</span></button>
+        </div>
+    </form>
+</section>
 {% endblock %}

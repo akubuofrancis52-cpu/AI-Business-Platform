@@ -32,6 +32,14 @@ _RULES = (
         ),
     ),
     (
+        "privacy_or_data_request",
+        re.compile(
+            r"\b(?:delete (?:all )?my data|erase (?:all )?my data|remove all my data|delete (?:all )?my personal data|erase (?:all )?my personal data|delete my personal information|erase my personal information|forget everything about me|forget everything you know about me|delete my account|remove my account|right to erasure|"
+            r"supprime(?:r)? mes donn(?:ees|ées)|efface(?:r)? mes donn(?:ees|ées)|supprime(?:r)? mes informations personnelles|efface(?:r)? mes informations personnelles|oublie tout ce que tu sais sur moi|supprime(?:r)? mon compte|efface(?:r)? mon compte)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "customer_complaint",
         re.compile(
             r"\b(?:complaint|complain|not satisfied|unacceptable|réclamation|reclamation|plainte|pas satisfait|pas satisfaite|mécontent|mecontent|insatisfait|insatisfaite)\b",

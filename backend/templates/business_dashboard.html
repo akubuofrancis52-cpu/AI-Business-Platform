@@ -1,14 +1,11 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
 {% block title %}
-{{ business.name }} • Botify
+{{ business.name }} • Serva
 {% endblock %}
 
-{% block content %}
-
-
+{% block workspace_content %}
 <div class="container-fluid">
-
     <div class="business-dashboard motion-page">
 
         <!-- HEADER -->
@@ -17,9 +14,8 @@
 
             <div>
 
-                <span class="status-badge">
-                    <span class="status-dot"></span>
-                    Business Online
+                <span class="workspace-kicker">
+                    RESTAURANT OVERVIEW
                 </span>
 
                 <h1 class="dashboard-title">
@@ -27,7 +23,7 @@
                 </h1>
 
                 <p class="dashboard-subtitle">
-                    {{ business.business_type }}
+                    Your restaurant, orders and team activity — all in one place.
                 </p>
 
                 <div class="dashboard-location">
@@ -44,28 +40,28 @@
                     href="/business/{{ business.id }}/ai"
                     class="dashboard-action"
                 >
-                    🤖 AI Assistant
+                    ✦ AI Assistant
                 </a>
 
                 <a
-                    href="/business/{{ business.id }}/settings"
+                    href="{{ url_for('manage_business_allergens', business_id=business.id) }}"
                     class="dashboard-action"
                 >
-                    ⚙️ Settings
+                    + Allergen safety
                 </a>
 
                 <a
                     href="/business/{{ business.id }}/ai-order"
                     class="dashboard-action dashboard-action-primary"
                 >
-                    ✨ AI Order
+                    Create AI order
                 </a>
 
                 <a
                     href="/business/{{ business.id }}/inbox"
                     class="dashboard-action"
                 >
-                    Human inbox
+                    WhatsApp inbox
                 </a>
 
             </div>
@@ -91,74 +87,84 @@
             <div class="live-order-desk-footnote" id="live-order-desk-status">Updates automatically · alerts repeat every 15 seconds until acknowledged</div>
         </section>
 
+        <!-- Glisse React component preview: isolated, non-business-setting demo -->
+        <div id="serva-glisse-mount"></div>
+
         <!-- KPI CARDS -->
 
         <div class="analytics-grid">
 
-            <div class="analytics-card float-card">
+            <div class="card analytics-card float-card">
 
                 <div class="analytics-label">
-                    Revenue
+                    Paid Revenue Today
                 </div>
 
                 <div class="analytics-value">
-                    {{ "{:,.0f}".format(total_revenue) }}
+                    {{ "{:,.0f}".format(paid_revenue_today) }}
                 </div>
 
                 <div class="analytics-meta">
-                    {{ currency }} • excluding cancelled orders
+                    {{ currency }} • {{ paid_orders_today }} confirmed paid orders
                 </div>
 
             </div>
 
-            <div class="analytics-card float-card">
+            <div class="card analytics-card float-card">
 
                 <div class="analytics-label">
-                    Total Orders
+                    Orders Today
                 </div>
 
                 <div class="analytics-value">
-                    {{ total_orders }}
+                    {{ orders_today }}
                 </div>
 
                 <div class="analytics-meta">
-                    {{ active_orders }} active
+                    {{ active_orders }} active across all orders
                 </div>
 
             </div>
 
-            <div class="analytics-card float-card">
+            <div class="card analytics-card float-card">
 
                 <div class="analytics-label">
-                    Customers
+                    Awaiting Acknowledgement
                 </div>
 
                 <div class="analytics-value">
-                    {{ total_customers }}
+                    {{ awaiting_acknowledgement }}
                 </div>
 
                 <div class="analytics-meta">
-                    Registered customers
+                    New pending orders needing staff attention
                 </div>
 
             </div>
 
-            <div class="analytics-card float-card">
+            <div class="card analytics-card float-card">
 
                 <div class="analytics-label">
-                    Average Order
+                    Available Menu Items
                 </div>
 
                 <div class="analytics-value">
-                    {{ "{:,.0f}".format(average_order_value) }}
+                    {{ available_menu_items }}
                 </div>
 
                 <div class="analytics-meta">
-                    {{ currency }} per order
+                    {{ menu_item_count }} items configured in total
                 </div>
 
             </div>
 
+        </div>
+
+        <div class="restaurant-overview-context">
+            <div><span>All-time orders</span><strong>{{ total_orders }}</strong></div>
+            <div><span>All-time paid revenue</span><strong>{{ "{:,.0f}".format(total_revenue) }} {{ currency }}</strong></div>
+            <div><span>Registered customers</span><strong>{{ total_customers }}</strong></div>
+            <div><span>Average paid order</span><strong>{{ "{:,.0f}".format(average_order_value) }} {{ currency }}</strong></div>
         </div>
 
         <!-- REVENUE + STATUS -->
@@ -167,7 +173,7 @@
 
             <!-- REVENUE CHART -->
 
-            <div class="dashboard-card flip-card">
+            <div class="card dashboard-card flip-card">
 
                 <div class="card-heading">
 
@@ -307,7 +313,7 @@
 
             <!-- ORDER STATUS -->
 
-            <div class="dashboard-card flip-card">
+            <div class="card dashboard-card flip-card">
 
                 <div class="card-heading">
 
@@ -327,7 +333,7 @@
 
                         <div class="status-left">
 
-                            <span class="status-color status-pending"></span>
+
 
                             <span class="status-label">
                                 Pending
@@ -345,7 +351,7 @@
 
                         <div class="status-left">
 
-                            <span class="status-color status-preparing"></span>
+
 
                             <span class="status-label">
                                 Preparing
@@ -363,7 +369,7 @@
 
                         <div class="status-left">
 
-                            <span class="status-color status-ready"></span>
+
 
                             <span class="status-label">
                                 Ready
@@ -381,7 +387,7 @@
 
                         <div class="status-left">
 
-                            <span class="status-color status-completed"></span>
+
 
                             <span class="status-label">
                                 Completed
@@ -399,7 +405,7 @@
 
                         <div class="status-left">
 
-                            <span class="status-color status-cancelled"></span>
+
 
                             <span class="status-label">
                                 Cancelled
@@ -425,7 +431,7 @@
 
             <!-- TOP ITEMS -->
 
-            <div class="dashboard-card flip-card">
+            <div class="card dashboard-card flip-card">
 
                 <div class="card-heading">
 
@@ -484,7 +490,7 @@
 
             <!-- RECENT ORDERS -->
 
-            <div class="dashboard-card flip-card">
+            <div class="card dashboard-card flip-card">
 
                 <div class="card-heading">
 
@@ -558,102 +564,102 @@
 
             <a
                 href="/business/{{ business.id }}/menu/create"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     🍔
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     Add Menu
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Add a product
                 </div>
             </a>
 
             <a
                 href="/business/{{ business.id }}/orders"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     📦
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     Orders
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Manage orders
                 </div>
             </a>
 
             <a
                 href="/business/{{ business.id }}/customers"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     👥
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     Customers
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Customer CRM
                 </div>
             </a>
 
             <a
                 href="/business/{{ business.id }}/settings"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     ⚙️
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     Settings
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Manage business
                 </div>
             </a>
 
             <a
                 href="/business/{{ business.id }}/ai"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     🤖
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     AI Assistant
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Test AI
                 </div>
             </a>
 
             <a
                 href="/business/{{ business.id }}/ai-order"
-                class="quick-card"
+                class="card quick-card"
             >
-                <div class="quick-card-icon">
+                <div class="card quick-card-icon">
                     ✨
                 </div>
 
-                <div class="quick-card-title">
+                <div class="card quick-card-title">
                     AI Orders
                 </div>
 
-                <div class="quick-card-text">
+                <div class="card quick-card-text">
                     Create an order
                 </div>
             </a>
@@ -662,7 +668,7 @@
 
         <!-- MENU -->
 
-        <div class="dashboard-card menu-section">
+        <div class="card dashboard-card menu-section" id="menu-section">
 
             <div class="card-heading">
 
@@ -790,6 +796,20 @@
 
             </div>
 
+            {% if menu_page_count > 1 %}
+            <nav aria-label="Menu item pages" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:14px;">
+                <span style="color:#64748b;font-size:13px;">Page {{ menu_page }} of {{ menu_page_count }} · {{ menu_item_count }} items</span>
+                <div style="display:flex;gap:8px;">
+                    {% if menu_page > 1 %}
+                    <a class="dashboard-action" href="{{ url_for('business_dashboard', business_id=business.id, menu_page=menu_page-1) }}#menu-section">← Previous</a>
+                    {% endif %}
+                    {% if menu_page < menu_page_count %}
+                    <a class="dashboard-action dashboard-action-primary" href="{{ url_for('business_dashboard', business_id=business.id, menu_page=menu_page+1) }}#menu-section">Next →</a>
+                    {% endif %}
+                </div>
+            </nav>
+            {% endif %}
+
             {% else %}
 
             <div class="empty-state">
@@ -832,36 +852,11 @@
         </div>
 
     </div>
-
-</div>
-
-{% endblock %}
-
-{% block extra_css %}
-<style>
-.live-order-desk{margin:0 0 28px;padding:22px;border:1px solid rgba(15,23,42,.10);border-radius:20px;background:linear-gradient(135deg,rgba(255,255,255,.98),rgba(248,250,252,.96));box-shadow:0 12px 32px rgba(15,23,42,.06)}
-.live-order-desk-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
-.live-order-desk-eyebrow{font-size:10px;letter-spacing:.14em;font-weight:800;color:#64748b}
-.live-order-desk-heading h2{margin:5px 0;font-size:20px;font-weight:800;color:#0f172a}
-.live-order-desk-heading p{margin:0;color:#64748b;font-size:13px}
-.live-order-desk-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.live-order-count{font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border-radius:999px;padding:8px 12px}
-.live-order-sound-button,.live-order-ack-button{border:0;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer}
-.live-order-sound-button{background:#0f172a;color:#fff}
-.live-order-sound-button:disabled,.live-order-ack-button:disabled{opacity:.55;cursor:wait}
-.live-order-alert-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.live-order-alert{border:1px solid #fed7aa;background:#fff7ed;border-radius:14px;padding:15px;display:flex;flex-direction:column;gap:8px}
-.live-order-alert-title{font-size:14px;font-weight:800;color:#7c2d12}
-.live-order-alert-meta{font-size:12px;color:#475569;line-height:1.5;overflow-wrap:anywhere}
-.live-order-alert-total{font-size:17px;font-weight:900;color:#0f172a}
-.live-order-ack-button{align-self:flex-start;background:#c2410c;color:#fff;margin-top:3px}
-.live-order-empty{padding:18px;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;font-size:13px}
-.live-order-desk-footnote{margin-top:12px;font-size:11px;color:#94a3b8}
-@media(max-width:640px){.live-order-desk{padding:16px}.live-order-desk-heading{align-items:flex-start}.live-order-desk-controls{width:100%;justify-content:space-between}}
-</style>
+        </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/serva-dashboard-motion.js') }}?v=20261206.1" defer></script>
 <script>
 (() => {
     const businessId = {{ business.id|tojson }};

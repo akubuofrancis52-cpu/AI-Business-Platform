@@ -4,6 +4,7 @@ import json
 import time
 import hashlib
 import hmac
+import gzip
 from uuid import uuid4
 from pathlib import Path
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ load_dotenv(
 )
 
 from sqlalchemy import func, case, and_, or_, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import selectinload
 from services.ai.agent import detect_customer_language
 from services.order_lifecycle import allowed_next_statuses, transition_order
@@ -26,6 +28,7 @@ from services.order_lifecycle import allowed_next_statuses, transition_order
 from langdetect import detect, DetectorFactory
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from sqlalchemy.orm import load_only
@@ -52,6 +55,7 @@ from database.db import db
 from services.ai.execution_context import ORDER_MUTATIONS_ALLOWED
 
 from models.user import User
+from models.auth_otp import AuthOTP
 from models.login_throttle import LoginThrottle
 from models.rate_limit_bucket import RateLimitBucket
 from models.business import Business
@@ -78,6 +82,7 @@ from models.customer_interaction import CustomerInteraction
 from models.inventory_reservation import InventoryReservation
 from models.whatsapp_message import WhatsAppMessage
 from models.turn_effect import TurnEffect
+from models.allergen import Allergen, MenuAllergenAssessment
 from services.inventory import reserve_inventory_for_order, consume_inventory_for_order, release_inventory_for_order
 from threading import Thread
 
@@ -204,6 +209,7 @@ from security_config import (
     load_required_secret_key,
     resolve_session_cookie_secure,
     resolve_csrf_enabled,
+    resolve_rate_limits_enabled,
 )
 
 app.config["SECRET_KEY"] = load_required_secret_key()
@@ -287,6 +293,11 @@ else:
         "pool_pre_ping": True,
         "connect_args": {
             "connect_timeout": _bounded_env_int("DB_CONNECT_TIMEOUT", 10, 1, 60),
+            # Detect broken idle TCP paths sooner on networks that drop idle sockets.
+            "keepalives": 1,
+            "keepalives_idle": _bounded_env_int("DB_KEEPALIVES_IDLE", 30, 5, 300),
+            "keepalives_interval": _bounded_env_int("DB_KEEPALIVES_INTERVAL", 10, 1, 60),
+            "keepalives_count": _bounded_env_int("DB_KEEPALIVES_COUNT", 3, 1, 10),
         },
     }
 
@@ -304,7 +315,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get(
 
 app.config["SESSION_COOKIE_SECURE"] = resolve_session_cookie_secure()
 app.config["WTF_CSRF_ENABLED"] = resolve_csrf_enabled()
-app.config["PREFERRED_URL_SCHEME"] = "https" if APP_ENV in {"production", "prod"} else "http"
+app.config["PREFERRED_URL_SCHEME"] = "https" if APP_ENV in {"production", "prod", "staging"} else "http"
 trusted_hosts = [
     host.strip()
     for host in os.environ.get("TRUSTED_HOSTS", "").split(",")
@@ -314,12 +325,7 @@ if APP_ENV in {"production", "prod"} and not trusted_hosts:
     raise RuntimeError("TRUSTED_HOSTS must list the public production hostnames.")
 if trusted_hosts:
     app.config["TRUSTED_HOSTS"] = trusted_hosts
-rate_limits_enabled = (
-    os.environ.get("RATE_LIMITS_ENABLED", "true").strip().lower()
-    in {"1", "true", "yes", "on"}
-)
-if APP_ENV in {"production", "prod"} and not rate_limits_enabled:
-    raise RuntimeError("RATE_LIMITS_ENABLED cannot be disabled in production.")
+rate_limits_enabled = resolve_rate_limits_enabled()
 app.config["RATE_LIMITS_ENABLED"] = rate_limits_enabled and APP_ENV not in {"test"}
 app.config["WTF_CSRF_TIME_LIMIT"] = 3600
 app.config["WTF_CSRF_HEADERS"] = ["X-CSRFToken", "X-CSRF-Token"]
@@ -341,6 +347,9 @@ PUBLIC_RATE_LIMITS = {
     # The login handler also has its own stricter email+IP failure bucket.
     "login": (30, 900),
     "register": (5, 3600),
+    "forgot_password": (5, 900),
+    "reset_password": (10, 900),
+    "verify_phone": (5, 900),
     "demo": (30, 600),
     "demo_trial": (60, 600),
     "demo_chat": (10, 60),
@@ -401,6 +410,57 @@ def expose_request_id(response):
     if request_id:
         response.headers["X-Request-ID"] = request_id
 
+    # Static files contain no user or tenant data: keep them cacheable even
+    # during authenticated sessions. Otherwise every dashboard navigation
+    # forces the browser to download the full Tabler/Pico CSS again.
+    if request.endpoint == "static":
+        if ".20261201." in request.path:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
+        response.headers.pop("Pragma", None)
+        response.headers.pop("Expires", None)
+        response.headers.pop("Vary", None)
+        response.vary.add("Accept-Encoding")
+
+        # Compress text assets at the edge of Flask's response pipeline.
+        # Images, fonts, downloads and authenticated HTML are left untouched.
+        accepted_encodings = request.headers.get("Accept-Encoding", "").lower()
+        compressible_types = (
+            "text/css", "text/javascript", "application/javascript",
+            "image/svg+xml", "application/json",
+        )
+        if (
+            "gzip" in accepted_encodings
+            and response.mimetype in compressible_types
+            and response.content_length is not None
+            and response.content_length >= 1024
+            and not response.headers.get("Content-Encoding")
+        ):
+            response.direct_passthrough = False
+            original_body = response.get_data()
+            compressed_body = gzip.compress(original_body, compresslevel=6, mtime=0)
+            if len(compressed_body) < len(original_body):
+                response.set_data(compressed_body)
+                response.headers["Content-Encoding"] = "gzip"
+                response.vary.add("Accept-Encoding")
+                # ETag must distinguish the compressed representation.
+                response.headers.pop("ETag", None)
+                response.add_etag()
+    else:
+        # Authentication and tenant data must never be restored from browser
+        # or intermediary caches after logout or when switching accounts.
+        sensitive_endpoints = {
+            "login", "logout", "register", "forgot_password", "reset_password",
+            "verify_phone", "dashboard", "business_dashboard", "business_orders",
+            "business_customers", "business_settings", "business_menu",
+        }
+        if session.get("user_id") or request.endpoint in sensitive_endpoints or request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+            response.headers["Vary"] = "Cookie"
+
     started_at = getattr(g, "request_started_at", None)
     duration_ms = (
         round((time.perf_counter() - started_at) * 1000, 2)
@@ -416,16 +476,21 @@ def expose_request_id(response):
         "path": request.url_rule.rule if request.url_rule else "unmatched",
         "status_code": response.status_code,
         "duration_ms": duration_ms,
-        "authenticated": bool(session.get("user_id")),
+        # Static asset responses are public and must not vary on session
+        # cookies; avoid touching the session object for those requests.
+        "authenticated": (
+            False if request.endpoint == "static" else bool(session.get("user_id"))
+        ),
     }
     business_id = (request.view_args or {}).get("business_id")
     if business_id is not None:
         event["business_id"] = business_id
     app.logger.info(json.dumps(event, sort_keys=True, separators=(",", ":")))
-    if APP_ENV in {"production", "prod"}:
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if APP_ENV in {"production", "prod", "staging"}:
         if request.is_secure:
             response.headers.setdefault(
                 "Strict-Transport-Security",
@@ -436,6 +501,11 @@ def expose_request_id(response):
 
 
 db.init_app(app)
+
+# Register the additive, versioned JSON API. Legacy HTML and /api routes
+# remain intact while the Lovable frontend is migrated incrementally.
+from api.v1.routes import api_v1
+app.register_blueprint(api_v1)
 
 
 # ============================================================
@@ -1445,10 +1515,10 @@ def health_ready():
 
 @app.route("/")
 def home():
-
-    return render_template(
-        "index.html"
-    )
+    """Send visitors straight to authentication; signed-in users go to work."""
+    if session.get("user_id"):
+        return redirect(url_for("dashboard"))
+    return redirect(url_for("login"))
 
 # ============================================================
 # RESTAURANT AI DEMO
@@ -1461,23 +1531,21 @@ from itsdangerous import (
 )
 
 
-DEMO_RESTAURANT_NAME = (
-    "Italian Ice Cream Cornetto"
-)
-
 DEMO_TRIAL_SECONDS = (
     4 * 24 * 60 * 60
 )
 
 
 def get_demo_business():
-    return (
-        Business.query
-        .filter_by(
-            name=DEMO_RESTAURANT_NAME
-        )
-        .first()
-    )
+    """Resolve only the explicitly configured, separately flagged demo tenant."""
+    raw_business_id = str(os.environ.get("DEMO_BUSINESS_ID", "")).strip()
+    if not raw_business_id or not raw_business_id.isdecimal():
+        return None
+
+    return Business.query.filter_by(
+        id=int(raw_business_id),
+        is_demo=True,
+    ).first()
 
 
 def get_demo_serializer():
@@ -1864,6 +1932,11 @@ def demo_reset():
 LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
 LOGIN_FAILURE_BLOCK = timedelta(minutes=15)
+# Perform the same expensive password-hash verification for unknown accounts
+# so response timing does not trivially reveal whether an email is registered.
+_DUMMY_LOGIN_PASSWORD_HASH = generate_password_hash(
+    "botify-invalid-account-password-never-use-for-authentication"
+)
 
 
 def _login_throttle_bucket(email, remote_addr):
@@ -1935,7 +2008,10 @@ def _record_login_failure(bucket_key):
             "updated_at": now,
         },
     )
-    db.session.execute(statement)
+    # Return the blocked-until value directly from the atomic upsert instead
+    # of performing an extra SELECT round trip on every failed login.
+    db.session.execute(statement.returning(LoginThrottle.blocked_until)).scalar_one()
+    # Keep bounded storage; prune expired buckets in the same transaction.
     db.session.query(LoginThrottle).filter(
         LoginThrottle.updated_at < now - timedelta(days=1)
     ).delete(synchronize_session=False)
@@ -1949,6 +2025,303 @@ def _clear_login_failure_bucket(bucket_key):
         bucket_key=bucket_key
     ).delete(synchronize_session=False)
     db.session.commit()
+
+
+# ============================================================
+# ACCOUNT RECOVERY AND PHONE VERIFICATION
+# ============================================================
+
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
+OTP_RESEND_COOLDOWN_SECONDS = 60
+
+
+def _otp_digest(code):
+    return hmac.new(
+        app.config["SECRET_KEY"].encode("utf-8"),
+        code.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _mask_email(value):
+    local, _, domain = value.partition("@")
+    return (local[:1] + "***@" + domain) if domain else "your email address"
+
+
+def _mask_phone(value):
+    return ("*" * max(0, len(value) - 4)) + value[-4:]
+
+
+def _send_auth_sms(destination, body):
+    """Deliver through Twilio Messaging. Missing credentials fail closed."""
+    account_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    api_key_sid = os.environ.get("TWILIO_API_KEY_SID", "").strip()
+    api_key_secret = os.environ.get("TWILIO_API_KEY_SECRET", "").strip()
+    auth_token = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    messaging_service_sid = os.environ.get("TWILIO_MESSAGING_SERVICE_SID", "").strip()
+    from_number = os.environ.get("TWILIO_FROM_NUMBER", "").strip()
+
+    # Prefer a dedicated API key for this application. The account Auth Token
+    # remains a backwards-compatible fallback for existing local setups.
+    api_credentials_ready = bool(api_key_sid and api_key_secret)
+    legacy_credentials_ready = bool(auth_token)
+    if not account_sid or not (api_credentials_ready or legacy_credentials_ready) or not (messaging_service_sid or from_number):
+        app.logger.error("Authentication SMS is unavailable: Twilio credentials or sender configuration are missing.")
+        return False
+    api_auth = (api_key_sid, api_key_secret) if api_credentials_ready else (account_sid, auth_token)
+    payload = {"To": destination, "Body": body}
+    if messaging_service_sid:
+        payload["MessagingServiceSid"] = messaging_service_sid
+    else:
+        payload["From"] = from_number
+    try:
+        response = requests.post(
+            f"https://api.twilio.com/2010-04-01/Accounts/{account_sid}/Messages.json",
+            data=payload,
+            auth=api_auth,
+            timeout=12,
+        )
+        if response.status_code != 201:
+            app.logger.error("Authentication SMS provider rejected delivery (HTTP %s).", response.status_code)
+            return False
+        try:
+            provider_message = response.json()
+        except ValueError:
+            provider_message = {}
+        if not provider_message.get("sid"):
+            app.logger.error("Authentication SMS provider returned no message identifier.")
+            return False
+        return True
+    except requests.RequestException as exc:
+        app.logger.error("Authentication SMS delivery failed (%s).", type(exc).__name__)
+        return False
+
+
+def _issue_auth_otp(user, purpose, channel, destination):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    recent = AuthOTP.query.filter_by(
+        user_id=user.id, purpose=purpose, channel=channel
+    ).filter(AuthOTP.created_at > now - timedelta(seconds=OTP_RESEND_COOLDOWN_SECONDS)).first()
+    if recent:
+        return False, "Please wait a minute before requesting another code."
+
+    AuthOTP.query.filter_by(user_id=user.id, purpose=purpose).filter(
+        AuthOTP.consumed_at.is_(None)
+    ).update({"consumed_at": now}, synchronize_session=False)
+
+    code = f"{__import__('secrets').randbelow(1_000_000):06d}"
+    record = AuthOTP(
+        user_id=user.id,
+        purpose=purpose,
+        channel=channel,
+        destination=destination,
+        code_digest=_otp_digest(code),
+        expires_at=now + timedelta(minutes=OTP_TTL_MINUTES),
+        created_at=now,
+    )
+    db.session.add(record)
+    db.session.commit()
+
+    if channel == "email":
+        delivered = send_support_email(
+            destination,
+            "Your Serva verification code",
+            f"Your Serva verification code is {code}. It expires in {OTP_TTL_MINUTES} minutes. If you did not request this, you can ignore this email.",
+        )
+    else:
+        delivered = _send_auth_sms(
+            destination,
+            f"Your Serva verification code is {code}. It expires in {OTP_TTL_MINUTES} minutes. Do not share this code.",
+        )
+
+    if not delivered:
+        record.consumed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.session.commit()
+        return False, "That delivery method is temporarily unavailable. Please try again later."
+    return True, None
+
+
+def _check_auth_otp(user, purpose, channel, code):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    record = AuthOTP.query.filter_by(
+        user_id=user.id, purpose=purpose, channel=channel
+    ).filter(
+        AuthOTP.consumed_at.is_(None),
+        AuthOTP.expires_at > now,
+    ).order_by(AuthOTP.created_at.desc()).with_for_update().first()
+    if not record:
+        return False
+    if record.attempts >= OTP_MAX_ATTEMPTS:
+        record.consumed_at = now
+        db.session.commit()
+        return False
+    if not hmac.compare_digest(record.code_digest, _otp_digest(code)):
+        record.attempts += 1
+        if record.attempts >= OTP_MAX_ATTEMPTS:
+            record.consumed_at = now
+        db.session.commit()
+        return False
+    # Keep a valid code's consume operation in the caller's transaction.
+    # Password/phone updates then commit atomically with OTP consumption, and
+    # SELECT FOR UPDATE serializes concurrent PostgreSQL verification attempts.
+    record.consumed_at = now
+    return True
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "GET":
+        return render_template("forgot_password.html")
+
+    email = request.form.get("email", "").strip().lower()
+    channel = request.form.get("channel", "email").strip().lower()
+    # Only load the columns needed to select the OTP delivery destination.
+    user_row = db.session.query(
+        User.id, User.email, User.phone_number, User.phone_verified_at
+    ).filter_by(email=email).first() if email else None
+    generic = "If the account and delivery method are eligible, a verification code will be sent."
+
+    if user_row and channel in {"email", "sms"}:
+        destination = user_row.email if channel == "email" else (
+            user_row.phone_number if user_row.phone_verified_at else None
+        )
+        if destination:
+            user = db.session.get(User, user_row.id)
+            if not user:
+                flash(generic, "success")
+                return redirect(url_for("reset_password", channel=channel))
+            ok, error = _issue_auth_otp(user, "password_reset", channel, destination)
+            # Keep the response identical for existing and unknown accounts,
+            # including resend-cooldown cases, to avoid account enumeration.
+            flash(generic, "success")
+        else:
+            flash(generic, "success")
+    else:
+        flash(generic, "success")
+
+    # Always show the same next screen regardless of account existence.
+    return redirect(url_for("reset_password", channel=channel if channel in {"email", "sms"} else "email"))
+
+
+@app.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    channel = request.args.get("channel", request.form.get("channel", "email")).strip().lower()
+    if channel not in {"email", "sms"}:
+        channel = "email"
+    if request.method == "GET":
+        return render_template("reset_password.html", channel=channel)
+
+    email = request.form.get("email", "").strip().lower()
+    code = request.form.get("code", "").strip()
+    password = request.form.get("password", "")
+    confirmation = request.form.get("confirm_password", "")
+    if len(password) < 12 or len(password) > 128:
+        flash("Password must be between 12 and 128 characters.", "error")
+        return render_template("reset_password.html", channel=channel)
+    if password != confirmation:
+        flash("The passwords do not match.", "error")
+        return render_template("reset_password.html", channel=channel)
+    user = User.query.filter_by(email=email).first() if email else None
+    if not user or not re.fullmatch(r"\d{6}", code) or not _check_auth_otp(user, "password_reset", channel, code):
+        flash("That code is invalid or expired. Request a new one and try again.", "error")
+        return render_template("reset_password.html", channel=channel), 400
+
+    user.set_password(password)
+    AuthOTP.query.filter_by(user_id=user.id, purpose="password_reset").filter(
+        AuthOTP.consumed_at.is_(None)
+    ).update({"consumed_at": datetime.now(timezone.utc).replace(tzinfo=None)}, synchronize_session=False)
+    db.session.commit()
+    flash("Your password has been reset. You can now log in.", "success")
+    return redirect(url_for("login"))
+
+
+def _pending_phone_verification(user):
+    """Return the most recent active phone-verification OTP, if one exists."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    return AuthOTP.query.filter_by(
+        user_id=user.id,
+        purpose="phone_verification",
+        channel="sms",
+    ).filter(
+        AuthOTP.consumed_at.is_(None),
+        AuthOTP.expires_at > now,
+    ).order_by(AuthOTP.created_at.desc()).first()
+
+
+@app.route("/account/phone", methods=["GET", "POST"])
+def verify_phone():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    user = db.session.get(User, session["user_id"])
+    if not user:
+        session.clear()
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        action = request.form.get("action", "send").strip().lower()
+        if action == "send":
+            phone = re.sub(r"[\s().-]", "", request.form.get("phone_number", ""))
+            if not re.fullmatch(r"\+[1-9]\d{7,14}", phone):
+                flash("Enter a valid international phone number in E.164 format, including its country code.", "error")
+            elif phone.startswith("+229") and not re.fullmatch(r"\+22901\d{8}", phone):
+                flash("For Benin numbers, use the current 10-digit format after +229, for example +22901XXXXXXXX.", "error")
+            elif phone == user.phone_number and user.phone_verified_at:
+                flash("That phone number is already verified.", "success")
+            elif User.query.filter(User.phone_number == phone, User.id != user.id).first():
+                flash("That phone number is already linked to another account.", "error")
+            else:
+                # Keep the existing verified number intact until the new number
+                # has proved possession of the phone by completing its OTP.
+                ok, error = _issue_auth_otp(
+                    user, "phone_verification", "sms", phone
+                )
+                flash(
+                    "A verification code has been sent." if ok else (
+                        error or "Could not send the code. Please try again later."
+                    ),
+                    "success" if ok else "error",
+                )
+        elif action == "verify":
+            code = request.form.get("code", "").strip()
+            pending_otp = _pending_phone_verification(user)
+            if pending_otp and re.fullmatch(r"\d{6}", code) and _check_auth_otp(
+                user, "phone_verification", "sms", code
+            ):
+                verified_destination = pending_otp.destination
+                duplicate = User.query.filter(
+                    User.phone_number == verified_destination,
+                    User.id != user.id,
+                ).first()
+                if duplicate:
+                    # The valid OTP is consumed even though the number cannot
+                    # be assigned due to a uniqueness conflict.
+                    db.session.commit()
+                    flash("That phone number is already linked to another account. Request a new code for a different number.", "error")
+                else:
+                    user.phone_number = verified_destination
+                    user.phone_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                    try:
+                        db.session.commit()
+                    except IntegrityError:
+                        db.session.rollback()
+                        flash("That phone number was linked to another account. Please use a different number.", "error")
+                    else:
+                        flash("Your phone number is verified and can be used for account recovery.", "success")
+            else:
+                flash("That code is invalid or expired. Request a new one.", "error")
+        else:
+            flash("That verification action is not supported.", "error")
+
+    pending_otp = _pending_phone_verification(user)
+    pending_phone = pending_otp.destination if pending_otp else None
+    return render_template(
+        "account_phone.html",
+        user=user,
+        pending_phone=pending_phone,
+        masked_pending_phone=_mask_phone(pending_phone) if pending_phone else None,
+        otp_ttl_minutes=OTP_TTL_MINUTES,
+    )
 
 
 # ============================================================
@@ -1998,17 +2371,16 @@ def login():
                 "Retry-After": str(retry_after),
             }
 
-        user = User.query.filter_by(
+        # One narrow projection is enough for password verification and the
+        # authenticated session; avoid ORM-loading unrelated user fields.
+        user_row = db.session.query(User.id, User.username, User.password).filter_by(
             email=email
         ).first()
 
-        if (
-            user
-            and check_password_hash(
-                user.password,
-                password
-            )
-        ):
+        user_id, username, stored_password_hash = user_row if user_row else (None, None, None)
+        password_hash = stored_password_hash if user_row else _DUMMY_LOGIN_PASSWORD_HASH
+        password_matches = check_password_hash(password_hash, password)
+        if user_id is not None and password_matches:
 
             _clear_login_failure_bucket(throttle_bucket)
             # Clear pre-authentication state, then issue a fresh bounded
@@ -2016,10 +2388,10 @@ def login():
             # have a server-side session ID to rotate.
             session.clear()
             session.permanent = True
-            session["user_id"] = user.id
+            session["user_id"] = user_id
 
             flash(
-                f"Welcome back, {user.username}.",
+                f"Welcome back, {username}.",
                 "success"
             )
 
@@ -2069,6 +2441,18 @@ def register():
             "language",
             "English"
         ).strip() or "English"
+
+        restaurant_name = request.form.get("restaurant_name", "").strip()
+        phone_number = request.form.get("phone_number", "").strip()
+        # Avatar choice is optional and intentionally happens after signup.
+
+        if len(restaurant_name) < 2 or len(restaurant_name) > 150:
+            flash("Enter your restaurant name (2–150 characters).", "error")
+            return render_template("register.html")
+
+        if not phone_number or len(phone_number) > 32 or not re.fullmatch(r"[+0-9() .\-]{7,32}", phone_number):
+            flash("Enter a valid contact phone number.", "error")
+            return render_template("register.html")
 
         if len(username) < 2:
 
@@ -2135,7 +2519,10 @@ def register():
             password=generate_password_hash(
                 password
             ),
-            language=language
+            language=language,
+            restaurant_name=restaurant_name,
+            phone_number=phone_number,
+            avatar_id="avatar_01"
         )
 
         try:
@@ -2157,14 +2544,14 @@ def register():
                 "register.html"
             )
 
-        flash(
-            "Account created successfully. Sign in to continue.",
-            "success"
-        )
-
-        return redirect(
-            "/login"
-        )
+        # Keep the new user signed in and make avatar personalization an optional
+        # first-run step. Skipping never blocks access to the workspace.
+        session.clear()
+        session["user_id"] = user.id
+        session["username"] = user.username
+        session["language"] = user.language or "English"
+        flash("Account created. Personalize your Serva profile whenever you're ready.", "success")
+        return redirect(url_for("profile_onboarding"))
 
     return render_template(
         "register.html"
@@ -2175,6 +2562,98 @@ def register():
 # DASHBOARD
 # ============================================================
 
+def _load_dashboard_businesses(owner_id):
+    """Retry this read-only dashboard lookup once after a DB connection failure."""
+    for attempt in range(2):
+        try:
+            return Business.query.filter_by(owner_id=owner_id).all()
+        except OperationalError:
+            db.session.rollback()
+            if attempt == 1:
+                raise
+            app.logger.warning(
+                "Dashboard database read failed; disposing stale pool and retrying once."
+            )
+            db.engine.dispose()
+            time.sleep(0.35)
+
+
+@app.route("/welcome/profile", methods=["GET", "POST"])
+def profile_onboarding():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    account_user = db.session.get(User, session["user_id"])
+    if account_user is None:
+        session.clear()
+        return redirect(url_for("login"))
+    allowed_avatar_ids = {f"avatar_{index:02d}" for index in range(1, 13)}
+    if request.method == "POST":
+        action = request.form.get("action", "save_avatar")
+        if action == "skip":
+            flash("No problem — you can choose an avatar later in My Profile.", "success")
+            return redirect(url_for("dashboard"))
+        avatar_id = request.form.get("avatar_id", "").strip()
+        if avatar_id not in allowed_avatar_ids:
+            flash("Choose one of the available profile avatars, or skip for now.", "error")
+            return render_template("profile_onboarding.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+        account_user.avatar_id = avatar_id
+        db.session.commit()
+        flash("Your profile avatar is ready. Welcome to Serva!", "success")
+        return redirect(url_for("dashboard"))
+    return render_template("profile_onboarding.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+
+
+@app.route("/account/profile", methods=["GET", "POST"])
+def account_profile():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    account_user = db.session.get(User, session["user_id"])
+    if account_user is None:
+        session.clear()
+        return redirect(url_for("login"))
+
+    allowed_avatar_ids = {f"avatar_{index:02d}" for index in range(1, 13)}
+    if request.method == "POST":
+        action = request.form.get("action", "save_profile")
+        if action == "save_avatar":
+            avatar_id = request.form.get("avatar_id", "").strip()
+            if avatar_id not in allowed_avatar_ids:
+                flash("Choose one of the available profile avatars.", "error")
+                return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+            account_user.avatar_id = avatar_id
+            db.session.commit()
+            flash("Your profile avatar has been updated.", "success")
+            return redirect(url_for("account_profile"))
+
+        username = request.form.get("username", "").strip()
+        restaurant_name = request.form.get("restaurant_name", "").strip()
+        phone_number = request.form.get("phone_number", "").strip()
+        language = request.form.get("language", account_user.language or "English").strip()
+        if len(username) < 2 or len(username) > 100:
+            flash("Your name must be between 2 and 100 characters.", "error")
+            return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+        if len(restaurant_name) < 2 or len(restaurant_name) > 150:
+            flash("Restaurant name must be between 2 and 150 characters.", "error")
+            return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+        if not phone_number or len(phone_number) > 32 or not re.fullmatch(r"[+0-9() .\-]{7,32}", phone_number):
+            flash("Enter a valid contact phone number.", "error")
+            return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+        duplicate_username = User.query.filter(User.username == username, User.id != account_user.id).first()
+        if duplicate_username:
+            flash("That name is already in use.", "error")
+            return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+        account_user.username = username
+        account_user.restaurant_name = restaurant_name
+        account_user.phone_number = phone_number
+        account_user.language = language if language in ("English", "French") else "English"
+        db.session.commit()
+        flash("Your account profile has been saved.", "success")
+        return redirect(url_for("account_profile"))
+
+    return render_template("account_profile.html", account_user=account_user, avatar_ids=sorted(allowed_avatar_ids))
+
+
 @app.route("/dashboard")
 def dashboard():
 
@@ -2184,13 +2663,13 @@ def dashboard():
             "/login"
         )
 
-    businesses = Business.query.filter_by(
-        owner_id=session["user_id"]
-    ).all()
+    businesses = _load_dashboard_businesses(session["user_id"])
 
+    account_user = db.session.get(User, session["user_id"])
     return render_template(
         "dashboard.html",
-        businesses=businesses
+        businesses=businesses,
+        account_user=account_user,
     )
 
 
@@ -2327,10 +2806,21 @@ def business_dashboard(
             "/login"
         )
 
-    business = Business.query.filter_by(
-        id=business_id,
-        owner_id=session["user_id"]
-    ).first()
+    # Fetch the tenant-owned business and its one-to-one settings together;
+    # this avoids another remote PostgreSQL round trip on every overview load.
+    business_row = (
+        db.session.query(Business, BusinessSettings)
+        .outerjoin(
+            BusinessSettings,
+            BusinessSettings.business_id == Business.id,
+        )
+        .filter(
+            Business.id == business_id,
+            Business.owner_id == session["user_id"],
+        )
+        .first()
+    )
+    business, dashboard_settings = business_row if business_row else (None, None)
 
     if not business:
         return "Business not found", 404
@@ -2342,17 +2832,52 @@ def business_dashboard(
     # the template uses it for the menu section.
     # --------------------------------------------------------
 
-    menu_items = Menu.query.filter_by(
-        business_id=business.id
-    ).all()
+    # Keep the overview lightweight: menu management is paginated instead of
+    # serializing every menu row (and its long description) into one page.
+    menu_page = max(1, request.args.get("menu_page", 1, type=int) or 1)
+    menu_page_size = 20
+    menu_items = (
+        Menu.query
+        .filter_by(business_id=business.id)
+        .order_by(Menu.id.desc())
+        .offset((menu_page - 1) * menu_page_size)
+        .limit(menu_page_size)
+        .all()
+    )
+
+    # Resolve the restaurant-local day before the metrics query so lifetime
+    # and today-only metrics can be calculated in one PostgreSQL round trip.
+    business_timezone_name = (
+        dashboard_settings.timezone
+        if dashboard_settings and dashboard_settings.timezone
+        else "Africa/Porto-Novo"
+    )
+    try:
+        business_timezone = ZoneInfo(business_timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        app.logger.warning(
+            "Invalid restaurant timezone on dashboard (business_id=%s, timezone=%s); using Africa/Porto-Novo.",
+            business.id,
+            business_timezone_name,
+        )
+        business_timezone = ZoneInfo("Africa/Porto-Novo")
+
+    today = datetime.now(timezone.utc).astimezone(business_timezone).date()
+    local_day_start = datetime.combine(
+        today, datetime.min.time(), tzinfo=business_timezone,
+    )
+    local_next_day_start = datetime.combine(
+        today + timedelta(days=1), datetime.min.time(), tzinfo=business_timezone,
+    )
+    # Order.created_at is stored as UTC-naive in the database.
+    today_start_utc = local_day_start.astimezone(timezone.utc).replace(tzinfo=None)
+    tomorrow_start_utc = local_next_day_start.astimezone(timezone.utc).replace(tzinfo=None)
 
     # --------------------------------------------------------
     # DASHBOARD AGGREGATES
     #
-    # Consolidate the major order metrics into one PostgreSQL
-    # round trip. This is important for the production database
-    # because network/connection latency is much larger than the
-    # actual PostgreSQL execution time.
+    # Lifetime and restaurant-local today metrics share one SQL
+    # aggregate to avoid a second remote database round trip.
     # --------------------------------------------------------
 
     paid_order_filter = (
@@ -2381,6 +2906,19 @@ def business_dashboard(
             ).label(
                 "total_customers"
             ),
+
+            db.session.query(func.count(Menu.id))
+            .filter(Menu.business_id == business.id)
+            .scalar_subquery()
+            .label("menu_item_count"),
+
+            db.session.query(func.count(Menu.id))
+            .filter(
+                Menu.business_id == business.id,
+                Menu.available.is_(True),
+            )
+            .scalar_subquery()
+            .label("available_menu_items"),
 
             func.coalesce(
                 func.sum(
@@ -2564,6 +3102,46 @@ def business_dashboard(
             ).label(
                 "cancelled_orders"
             ),
+
+            func.coalesce(
+                func.sum(case((
+                    and_(
+                        Order.created_at >= today_start_utc,
+                        Order.created_at < tomorrow_start_utc,
+                    ), 1
+                ), else_=0)), 0
+            ).label("orders_today"),
+
+            func.coalesce(
+                func.sum(case((
+                    and_(
+                        paid_order_filter,
+                        Order.created_at >= today_start_utc,
+                        Order.created_at < tomorrow_start_utc,
+                    ), Order.total_price
+                ), else_=0)), 0
+            ).label("paid_revenue_today"),
+
+            func.coalesce(
+                func.sum(case((
+                    and_(
+                        paid_order_filter,
+                        Order.created_at >= today_start_utc,
+                        Order.created_at < tomorrow_start_utc,
+                    ), 1
+                ), else_=0)), 0
+            ).label("paid_orders_today"),
+
+            func.coalesce(
+                func.sum(case((
+                    and_(
+                        Order.created_at >= today_start_utc,
+                        Order.created_at < tomorrow_start_utc,
+                        Order.status == "Pending",
+                        Order.staff_acknowledged_at.is_(None),
+                    ), 1
+                ), else_=0)), 0
+            ).label("awaiting_acknowledgement"),
         )
         .filter(
             Order.business_id == business.id
@@ -2574,6 +3152,16 @@ def business_dashboard(
     total_orders = int(
         aggregate_row.total_orders or 0
     )
+
+    # Values for today's restaurant-local snapshot are included in the
+    # combined aggregate above; this keeps its existing template contract.
+    orders_today = int(aggregate_row.orders_today or 0)
+    paid_revenue_today = float(aggregate_row.paid_revenue_today or 0)
+    paid_orders_today = int(aggregate_row.paid_orders_today or 0)
+    awaiting_acknowledgement = int(aggregate_row.awaiting_acknowledgement or 0)
+    menu_item_count = int(aggregate_row.menu_item_count or 0)
+    available_menu_items = int(aggregate_row.available_menu_items or 0)
+    menu_page_count = max(1, (menu_item_count + menu_page_size - 1) // menu_page_size)
 
     total_revenue = float(
         aggregate_row.total_revenue or 0
@@ -2768,8 +3356,6 @@ def business_dashboard(
     # that scanned every paid order seven separate times.
     # --------------------------------------------------------
 
-    today = datetime.now(timezone.utc).date()
-
     chart_start = (
         today
         - timedelta(days=6)
@@ -2873,6 +3459,9 @@ def business_dashboard(
         business=business,
 
         menu_items=menu_items,
+        menu_item_count=menu_item_count,
+        menu_page=menu_page,
+        menu_page_count=menu_page_count,
 
         orders=orders,
 
@@ -2884,6 +3473,12 @@ def business_dashboard(
         customers=[],
 
         total_orders=total_orders,
+
+        orders_today=orders_today,
+        paid_revenue_today=paid_revenue_today,
+        paid_orders_today=paid_orders_today,
+        awaiting_acknowledgement=awaiting_acknowledgement,
+        available_menu_items=available_menu_items,
 
         total_customers=total_customers,
 
@@ -3378,27 +3973,21 @@ def view_orders(
     # PAYMENT COUNTS
     # --------------------------------------------------------
 
+    # Reuse one SQL expression object in SELECT and GROUP BY. Building
+    # two separate coalesce() expressions creates distinct bind params;
+    # PostgreSQL then rejects the GROUP BY as not matching the SELECT.
+    normalized_payment_status = func.lower(
+        func.coalesce(Order.payment_status, "Unpaid")
+    )
     payment_rows = (
         db.session.query(
-            func.lower(
-                func.coalesce(
-                    Order.payment_status,
-                    "Unpaid"
-                )
-            ),
+            normalized_payment_status,
             func.count(Order.id)
         )
         .filter(
             Order.business_id == business.id
         )
-        .group_by(
-            func.lower(
-                func.coalesce(
-                    Order.payment_status,
-                    "Unpaid"
-                )
-            )
-        )
+        .group_by(normalized_payment_status)
         .all()
     )
 
@@ -3687,11 +4276,11 @@ def update_order_status(
 
         return str(exc), 500
 
-    # Customer preference learning remains tied to the legacy
-    # Completed state. New orders use Delivered.
+    # Learn from successfully fulfilled orders. New operational orders use
+    # Delivered; Completed remains supported for legacy records.
     if (
         result["changed"]
-        and new_status == "Completed"
+        and new_status in {"Delivered", "Completed"}
     ):
 
         try:
@@ -3946,11 +4535,27 @@ def create_order(business_id):
     if not business:
         return "Business not found", 404
 
-    settings = ensure_business_settings(business.id)
-    menu_items = Menu.query.filter_by(
-        business_id=business.id,
-        available=True,
-    ).order_by(Menu.category.asc(), Menu.name.asc()).all()
+    settings = BusinessSettings.query.filter_by(business_id=business.id).first()
+    settings_created = settings is None
+    if settings_created:
+        settings = ensure_business_settings(business.id)
+
+    # Render only the columns the order form needs. Keeping this as a scalar
+    # projection avoids ORM instance refreshes while Jinja iterates large
+    # restaurant menus (some tenants have hundreds of items).
+    menu_query_started = time.perf_counter()
+    menu_items = (
+        db.session.query(Menu.id, Menu.name, Menu.price, Menu.category)
+        .filter_by(business_id=business.id, available=True)
+        .order_by(Menu.category.asc(), Menu.name.asc())
+        .all()
+    )
+    app.logger.info(
+        "Create-order menu query complete (business_id=%s, item_count=%s, duration_ms=%s).",
+        business.id,
+        len(menu_items),
+        round((time.perf_counter() - menu_query_started) * 1000, 2),
+    )
 
     if request.method == "POST":
         customer_name = str(request.form.get("customer_name") or "").strip()
@@ -4073,10 +4678,179 @@ def create_order(business_id):
         flash(f"Order #{order.id} created with {len(final_items)} item(s).", "success")
         return redirect(f"/business/{business.id}/orders")
 
-    db.session.commit()
+    # ensure_business_settings() only flushes when it creates a missing row.
+    # Persist that first-time default, but avoid committing a read-only GET on
+    # every visit; the unnecessary commit adds a DB round-trip and can prolong
+    # a pooled transaction while the order form is being rendered.
+    if settings_created:
+        db.session.commit()
+
     return render_template(
         "create_order.html", business=business, menu_items=menu_items,
         settings=settings, currency=get_business_currency_symbol(business.id),
+    )
+
+
+# ============================================================
+# RESTAURANT ALLERGEN MANAGEMENT
+# ============================================================
+
+@app.route(
+    "/business/<int:business_id>/allergens",
+    methods=["GET", "POST"],
+)
+def manage_business_allergens(business_id):
+    """Manage this restaurant's allergen catalogue and verified menu assessments."""
+    if "user_id" not in session:
+        return redirect("/login")
+
+    business = Business.query.filter_by(
+        id=business_id,
+        owner_id=session["user_id"],
+    ).first()
+    if business is None:
+        return "Business not found", 404
+
+    if request.method == "POST":
+        action = str(request.form.get("action") or "").strip()
+        try:
+            from services.allergen_safety import (
+                create_or_update_allergen,
+                set_menu_allergen_assessment,
+            )
+
+            if action == "create_allergen":
+                name = str(request.form.get("name") or "").strip()
+                name_fr = str(request.form.get("name_fr") or "").strip() or None
+                code = str(request.form.get("code") or "").strip()
+                aliases_raw = str(request.form.get("aliases") or "")
+                aliases = [
+                    value.strip()
+                    for value in re.split(r"[,;\n]+", aliases_raw)
+                    if value.strip()
+                ]
+                create_or_update_allergen(
+                    business.id,
+                    code,
+                    name,
+                    name_fr=name_fr,
+                    aliases=aliases,
+                    active=True,
+                    actor_user_id=session["user_id"],
+                )
+                db.session.commit()
+                flash("Allergen saved to this restaurant's catalogue.", "success")
+
+            elif action == "save_assessment":
+                try:
+                    menu_id = int(request.form.get("menu_id", ""))
+                    allergen_id = int(request.form.get("allergen_id", ""))
+                except (TypeError, ValueError):
+                    return "Select a valid menu item and allergen.", 400
+
+                modifier_name = str(request.form.get("modifier_name") or "").strip() or None
+                presence_status = str(request.form.get("presence_status") or "unknown").strip()
+                cross_contact_status = str(request.form.get("cross_contact_status") or "unknown").strip()
+                verification_source = str(request.form.get("verification_source") or "").strip()
+                verification_note = str(request.form.get("verification_note") or "").strip()
+
+                set_menu_allergen_assessment(
+                    business.id,
+                    menu_id,
+                    allergen_id,
+                    presence_status=presence_status,
+                    cross_contact_status=cross_contact_status,
+                    modifier_name=modifier_name,
+                    verified_by_user_id=session["user_id"],
+                    verification_source=verification_source,
+                    verification_note=verification_note,
+                    actor_user_id=session["user_id"],
+                )
+                db.session.commit()
+                flash("Allergen assessment saved. The ordering safety checks will use this record.", "success")
+
+            elif action == "toggle_allergen":
+                try:
+                    allergen_id = int(request.form.get("allergen_id", ""))
+                except (TypeError, ValueError):
+                    return "Select a valid allergen.", 400
+                allergen = Allergen.query.filter_by(
+                    id=allergen_id,
+                    business_id=business.id,
+                ).first()
+                if allergen is None:
+                    return "Allergen not found.", 404
+                before_active = bool(allergen.active)
+                allergen.active = not before_active
+                from services.allergen_safety import record_allergen_audit_event
+                record_allergen_audit_event(
+                    business.id,
+                    session["user_id"],
+                    "allergen_reactivated" if allergen.active else "allergen_archived",
+                    "allergen",
+                    allergen.id,
+                    allergen.name,
+                    {"active": before_active},
+                    {"active": bool(allergen.active)},
+                )
+                db.session.commit()
+                flash(
+                    "Allergen activated." if allergen.active else "Allergen archived. Existing assessments were retained.",
+                    "success",
+                )
+            else:
+                return "Unsupported allergen management action.", 400
+
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+        except Exception:
+            db.session.rollback()
+            app.logger.exception(
+                "Allergen management action failed (business_id=%s, action=%s).",
+                business.id,
+                action,
+            )
+            flash("Could not save allergen information. Please review the fields and try again.", "error")
+
+        return redirect(url_for("manage_business_allergens", business_id=business.id))
+
+    allergens = Allergen.query.filter_by(
+        business_id=business.id,
+    ).order_by(Allergen.active.desc(), Allergen.name.asc()).all()
+    menu_items = Menu.query.filter_by(
+        business_id=business.id,
+    ).order_by(Menu.category.asc(), Menu.name.asc()).all()
+    assessments = MenuAllergenAssessment.query.filter_by(
+        business_id=business.id,
+    ).all()
+    from services.allergen_safety import normalize_modifier_key
+    assessment_lookup = {
+        (row.menu_id, row.allergen_id, normalize_modifier_key(row.modifier_key)): row
+        for row in assessments
+    }
+    from services.ai.menu_customizations import get_menu_modifiers
+    menu_modifiers = {
+        menu.id: get_menu_modifiers(menu)
+        for menu in menu_items
+    }
+    from services.allergen_safety import build_allergen_coverage_report
+    coverage_report = build_allergen_coverage_report(business.id)
+    from models.allergen import AllergenSafetyAuditEvent
+    audit_history = AllergenSafetyAuditEvent.query.filter_by(
+        business_id=business.id,
+    ).order_by(AllergenSafetyAuditEvent.created_at.desc(), AllergenSafetyAuditEvent.id.desc()).limit(50).all()
+
+    return render_template(
+        "business_allergens.html",
+        business=business,
+        allergens=allergens,
+        menu_items=menu_items,
+        menu_modifiers=menu_modifiers,
+        assessment_lookup=assessment_lookup,
+        normalize_modifier_key=normalize_modifier_key,
+        coverage_report=coverage_report,
+        audit_history=audit_history,
     )
 
 
@@ -4233,7 +5007,8 @@ def edit_menu(
 
     return render_template(
         "edit_menu.html",
-        menu=menu
+        menu=menu,
+        business=business,
     )
 
 
@@ -7837,11 +8612,11 @@ def support():
 
                 SUPPORT_EMAIL,
 
-                f"[Botify Support #{ticket.id}] "
+                f"[Serva Support #{ticket.id}] "
                 f"{ticket.subject}",
 
                 (
-                    f"New Botify support ticket "
+                    f"New Serva support ticket "
                     f"#{ticket.id}\n\n"
 
                     f"Name: {ticket.name}\n"
@@ -7864,7 +8639,7 @@ def support():
 
                 ticket.email,
 
-                f"Botify support request "
+                f"Serva support request "
                 f"#{ticket.id}",
 
                 (
@@ -7878,7 +8653,7 @@ def support():
                     f"Our team will review it and "
                     f"get back to you.\n\n"
 
-                    f"Botify Support"
+                    f"Serva Support"
                 )
             )
 
@@ -8120,7 +8895,7 @@ def update_support_ticket_status(
 
                 f"Subject: {ticket.subject}\n\n"
 
-                f"Botify Support"
+                f"Serva Support"
             )
         )
 
@@ -8464,6 +9239,16 @@ def _create_paydunya_invoice_locked(order):
                 "description": ""
             }
 
+        # The PayDunya invoice store label belongs to the restaurant
+        # fulfilling this order, not to the Serva SaaS platform.
+        merchant_business = Business.query.filter_by(
+            id=order.business_id
+        ).first()
+        store_display_name = (
+            (merchant_business.name or "Restaurant").strip()
+            if merchant_business else "Restaurant"
+        )[:120]
+
         actions = {}
 
         if PAYDUNYA_RETURN_URL:
@@ -8493,7 +9278,7 @@ def _create_paydunya_invoice_locked(order):
             },
 
             "store": {
-                "name": "Botify AI"
+                "name": store_display_name
             },
 
             "custom_data": {
@@ -9869,9 +10654,12 @@ def logout():
     # This removes stale demo/business context and any future auth state too.
     session.clear()
 
-    return redirect(
-        "/login"
-    )
+    response = redirect(url_for("login"))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    response.headers["Clear-Site-Data"] = '"cache"'
+    return response
 
 
 # ============================================================
@@ -9901,6 +10689,32 @@ def handle_csrf_error(error):
             "request_id": getattr(g, "request_id", None),
         }, 400
     return "Your form session expired. Reload the page and try again.", 400
+
+
+@app.errorhandler(OperationalError)
+def handle_database_unavailable(error):
+    request_id = getattr(g, "request_id", "unknown")
+    try:
+        db.session.rollback()
+    except Exception:
+        pass
+    try:
+        db.engine.dispose()
+    except Exception:
+        app.logger.warning("Could not dispose database pool after a connection error.")
+
+    app.logger.warning(
+        "Database temporarily unavailable (request_id=%s).",
+        request_id,
+    )
+    if request.path.startswith("/api/"):
+        return {
+            "success": False,
+            "error": "The database is temporarily unavailable. Please retry shortly.",
+            "request_id": request_id,
+        }, 503
+
+    return render_template("503.html", request_id=request_id), 503
 
 
 @app.errorhandler(404)
@@ -9953,7 +10767,7 @@ def inject_globals():
         currency = "FCFA"
 
     return {
-        "app_name": "Botify AI",
+        "app_name": "Serva",
         "currency": currency,
         "payment_paid": PAYMENT_PAID,
         "payment_unpaid": PAYMENT_UNPAID

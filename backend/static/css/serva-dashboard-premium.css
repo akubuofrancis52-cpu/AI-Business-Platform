@@ -1,0 +1,239 @@
+/* Serva restaurant overview — isolated premium dashboard skin. Loaded last on business_dashboard only. */
+body.restaurant-workspace-body .restaurant-admin-shell.page {
+  display:grid!important; grid-template-columns:248px minmax(0,1fr)!important;
+  align-items:stretch!important; width:100%!important; min-height:100vh!important;
+  margin:0!important; padding:0!important; gap:0!important; background:#f5f6f8!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar {
+  position:sticky!important; top:0!important; display:flex!important; flex-direction:column!important;
+  width:248px!important; min-width:248px!important; max-width:248px!important;
+  height:100vh!important; padding:22px 16px 18px!important; overflow-x:hidden!important;
+  background:#fff!important; border:0!important; border-right:1px solid #e5e8ed!important;
+  border-radius:0!important; box-shadow:none!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-platform-brand,
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-brand {
+  display:flex!important; flex-direction:row!important; align-items:center!important;
+  flex-wrap:nowrap!important; gap:10px!important; width:100%!important; min-width:0!important;
+  white-space:nowrap!important; text-decoration:none!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-platform-brand {padding:0 6px 18px!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-platform-brand img {flex:0 0 32px!important;width:32px!important;height:30px!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-platform-brand>span {
+  display:flex!important; flex:1 1 auto!important; flex-direction:column!important; gap:2px!important;
+  min-width:0!important; font-size:15px!important; font-weight:850!important; line-height:1.15!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-platform-brand small {
+  display:block!important; position:static!important; margin:0!important; font-size:8px!important;
+  line-height:1.35!important; letter-spacing:.1em!important; white-space:nowrap!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-brand {padding:0 6px 20px!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-brand-mark {
+  flex:0 0 40px!important; width:40px!important; height:40px!important; border-radius:10px!important;
+  background:#fff2e2!important; border:1px solid #f0d9bc!important; color:#a85e0c!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-brand>span:last-child {
+  display:flex!important; flex:1 1 auto!important; flex-direction:column!important; gap:3px!important; min-width:0!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-brand strong {
+  display:block!important; width:100%!important; overflow:hidden!important; text-overflow:ellipsis!important;
+  white-space:nowrap!important; font-size:12px!important; line-height:1.3!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar nav.restaurant-sidebar-nav {
+  display:grid!important; grid-template-columns:minmax(0,1fr)!important; gap:4px!important;
+  width:100%!important; margin:0 0 15px!important; padding:0!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a {
+  display:flex!important; flex-direction:row!important; align-items:center!important; justify-content:flex-start!important;
+  width:100%!important; min-width:0!important; min-height:41px!important; margin:0!important;
+  padding:0 11px!important; gap:11px!important; border:0!important; border-radius:9px!important;
+  background:transparent!important; color:#59616d!important; font-size:12px!important;
+  line-height:1.3!important; font-weight:600!important; white-space:nowrap!important; text-decoration:none!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a>span {
+  display:inline-flex!important; flex:0 0 20px!important; width:20px!important; height:20px!important;
+  align-items:center!important; justify-content:center!important; margin:0!important; font-size:15px!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a.is-active {
+  background:#fff2e2!important; color:#a95d09!important; box-shadow:inset 3px 0 #e58b2b!important; font-weight:750!important;
+}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a:hover {background:#f6f7f9!important;color:#252b34!important}
+body.restaurant-workspace-body .restaurant-admin-main.page-wrapper {
+  display:block!important; grid-column:2!important; width:auto!important; min-width:0!important;
+  max-width:none!important; margin:0!important; padding:0!important; overflow-x:hidden!important; background:#f5f6f8!important;
+}
+body.restaurant-workspace-body .restaurant-workspace-bar {
+  position:sticky!important; top:0!important; z-index:20!important; display:flex!important;
+  flex-direction:row!important; align-items:center!important; justify-content:space-between!important;
+  flex-wrap:nowrap!important; width:100%!important; height:62px!important; min-height:62px!important;
+  margin:0!important; padding:0 30px!important; background:#fff!important;
+  border:0!important; border-bottom:1px solid #e5e8ed!important; border-radius:0!important; box-shadow:none!important;
+}
+body.restaurant-workspace-body .restaurant-workspace-bar>div,
+body.restaurant-workspace-body .restaurant-workspace-actions {
+  display:flex!important; flex-direction:row!important; align-items:center!important; gap:10px!important;
+  min-width:0!important; width:auto!important; margin:0!important; padding:0!important; white-space:nowrap!important;
+}
+body.restaurant-workspace-body .restaurant-admin-main .page-body {display:block!important;width:100%!important;margin:0!important;padding:0!important;background:#f5f6f8!important}
+body.restaurant-workspace-body .restaurant-admin-main .page-body>.container-fluid {
+  width:100%!important;max-width:none!important;margin:0!important;padding:0 clamp(20px,2.5vw,36px)!important;
+}
+body.restaurant-workspace-body .business-dashboard {width:100%!important;max-width:1500px!important;margin:0 auto!important;padding:28px 0 52px!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-top {
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:15px!important;
+  padding:0 0 22px!important;margin:0 0 18px!important;border-bottom:1px solid #e1e5eb!important;
+}
+body.restaurant-workspace-body .business-dashboard .workspace-kicker {display:block!important;color:#a45f12!important;font-size:10px!important;font-weight:850!important;letter-spacing:.13em!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-title {margin:6px 0 0!important;font-size:clamp(30px,2.5vw,38px)!important;font-weight:850!important;line-height:1.12!important;letter-spacing:-.045em!important;color:#202630!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-subtitle {margin:9px 0 0!important;color:#657080!important;font-size:13px!important;line-height:1.55!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-location {display:flex!important;flex-wrap:wrap!important;gap:8px 18px!important;margin-top:12px!important;color:#4d5866!important;font-size:12px!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-actions {display:flex!important;align-items:center!important;justify-content:flex-start!important;flex-wrap:wrap!important;gap:8px!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-action {
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:37px!important;
+  padding:9px 13px!important;border:1px solid #dce2e9!important;border-radius:9px!important;
+  background:#fff!important;color:#35404d!important;font-size:11px!important;font-weight:750!important;
+  line-height:1.35!important;white-space:nowrap!important;box-shadow:0 1px 2px rgba(20,30,45,.025)!important;
+}
+body.restaurant-workspace-body .business-dashboard .dashboard-action-primary {background:#252b34!important;border-color:#252b34!important;color:#fff!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk {
+  padding:19px 21px!important;margin:0 0 16px!important;border:1px solid #e1e5eb!important;
+  border-left:3px solid #c67b27!important;border-radius:12px!important;background:#fff!important;
+  box-shadow:0 2px 8px rgba(25,35,50,.025)!important;
+}
+body.restaurant-workspace-body .business-dashboard .live-order-desk-heading {display:flex!important;align-items:center!important;justify-content:space-between!important;gap:16px!important;margin:0 0 13px!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk h2 {margin:4px 0 0!important;color:#252b34!important;font-size:19px!important;font-weight:850!important;line-height:1.25!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk p {margin:6px 0 0!important;color:#657080!important;font-size:12px!important;line-height:1.5!important}
+body.restaurant-workspace-body .business-dashboard .live-order-count {display:inline-flex!important;align-items:center!important;min-height:30px!important;padding:6px 10px!important;border:1px solid #dce2e9!important;border-radius:8px!important;background:#f5f7f9!important;color:#35404d!important;font-size:10px!important;font-weight:800!important}
+body.restaurant-workspace-body .business-dashboard #enable-order-alert-sound {min-height:34px!important;padding:8px 11px!important;border:1px solid #dce2e9!important;border-radius:8px!important;background:#fff!important;color:#35404d!important;font-size:10px!important;font-weight:750!important}
+body.restaurant-workspace-body .business-dashboard .live-order-empty {display:flex!important;align-items:center!important;min-height:46px!important;padding:12px 14px!important;border:1px solid #e7ebf0!important;border-radius:9px!important;background:#f8fafc!important;color:#35404d!important;font-size:11px!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk-footnote {margin-top:8px!important;color:#657080!important;font-size:10px!important}
+body.restaurant-workspace-body .business-dashboard .analytics-grid {display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:13px!important;margin:0 0 16px!important}
+body.restaurant-workspace-body .business-dashboard .analytics-card {min-width:0!important;min-height:120px!important;padding:18px!important;border:1px solid #e1e5eb!important;border-radius:12px!important;background:#fff!important;box-shadow:0 2px 8px rgba(25,35,50,.025)!important}
+body.restaurant-workspace-body .business-dashboard .analytics-label {color:#596473!important;font-size:11px!important;font-weight:750!important;line-height:1.4!important}
+body.restaurant-workspace-body .business-dashboard .analytics-value {margin-top:10px!important;color:#202630!important;font-size:27px!important;font-weight:850!important;line-height:1.2!important}
+body.restaurant-workspace-body .business-dashboard .analytics-meta {margin-top:7px!important;color:#7b8491!important;font-size:10px!important;line-height:1.45!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context {display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:0!important;margin:0 0 18px!important;padding:15px 18px!important;border:1px solid #e1e5eb!important;border-radius:12px!important;background:#fff!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context>div {display:flex!important;flex-direction:column!important;gap:5px!important;min-width:0!important;padding:2px 15px!important;border-right:1px solid #e9edf1!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context>div:last-child {border:0!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context span {color:#657080!important;font-size:10px!important;line-height:1.4!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context strong {color:#252b34!important;font-size:17px!important;font-weight:850!important;line-height:1.25!important;overflow-wrap:anywhere!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-card {border:1px solid #e1e5eb!important;border-radius:12px!important;background:#fff!important;box-shadow:0 2px 8px rgba(25,35,50,.025)!important}
+body.restaurant-workspace-body .business-dashboard .card-heading h2 {color:#252b34!important;font-size:17px!important;font-weight:800!important}
+body.restaurant-workspace-body .business-dashboard .chart-grid-line {stroke:#e8ebef!important}
+body.restaurant-workspace-body .business-dashboard .chart-line {stroke:#c67b27!important;stroke-width:3!important}
+body.restaurant-workspace-body .business-dashboard .chart-area {fill:rgba(198,123,39,.1)!important}
+body.restaurant-workspace-body .business-dashboard .chart-point {fill:#c67b27!important}
+body.restaurant-workspace-body .business-dashboard .chart-label {fill:#7b8491!important;font-size:11px!important}
+@media(max-width:1000px) {
+  body.restaurant-workspace-body .restaurant-admin-shell.page {grid-template-columns:220px minmax(0,1fr)!important}
+  body.restaurant-workspace-body .restaurant-sidebar {width:220px!important;min-width:220px!important;max-width:220px!important;padding:20px 12px!important}
+  body.restaurant-workspace-body .restaurant-workspace-bar {padding:0 20px!important}
+  body.restaurant-workspace-body .business-dashboard .analytics-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body.restaurant-workspace-body .business-dashboard .restaurant-overview-context {grid-template-columns:repeat(2,minmax(0,1fr))!important;row-gap:12px!important}
+  body.restaurant-workspace-body .business-dashboard .restaurant-overview-context>div:nth-child(2) {border:0!important}
+}
+@media(max-width:680px) {
+  body.restaurant-workspace-body .restaurant-admin-shell.page {display:flex!important;flex-direction:column!important}
+  body.restaurant-workspace-body .restaurant-sidebar {position:relative!important;width:100%!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;padding:12px 14px!important;border-right:0!important;border-bottom:1px solid #e2e5e9!important}
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-divider,
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-brand,
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-label,
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-bottom {display:none!important}
+  body.restaurant-workspace-body .restaurant-sidebar nav.restaurant-sidebar-nav {display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;overflow-x:auto!important}
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a {flex:0 0 auto!important;width:auto!important;min-width:max-content!important;padding:0 10px!important}
+  body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a>span {display:none!important}
+  body.restaurant-workspace-body .restaurant-workspace-bar {height:52px!important;min-height:52px!important;padding:0 14px!important}
+  body.restaurant-workspace-body .restaurant-admin-main .page-body>.container-fluid {padding:0 13px!important}
+  body.restaurant-workspace-body .business-dashboard {padding:18px 0 32px!important}
+  body.restaurant-workspace-body .business-dashboard .dashboard-title {font-size:29px!important}
+  body.restaurant-workspace-body .business-dashboard .dashboard-actions {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body.restaurant-workspace-body .business-dashboard .dashboard-action {white-space:normal!important}
+  body.restaurant-workspace-body .business-dashboard .dashboard-action-primary {grid-column:1/-1!important}
+  body.restaurant-workspace-body .business-dashboard .live-order-desk-heading {flex-direction:column!important;align-items:flex-start!important}
+  body.restaurant-workspace-body .business-dashboard .live-order-desk-controls {width:100%!important;justify-content:flex-start!important}
+}
+
+/* Premium visual hierarchy + layout safety + motion tokens */
+body.restaurant-workspace-body .business-dashboard {
+  --serva-ink:#202630; --serva-muted:#596473; --serva-soft:#7b8491;
+  --serva-accent:#d17b22; --serva-line:#e1e5eb;
+  color:var(--serva-ink)!important;
+}
+body.restaurant-workspace-body .business-dashboard .workspace-kicker,
+body.restaurant-workspace-body .business-dashboard .live-order-desk-eyebrow,
+body.restaurant-workspace-body .business-dashboard .quick-title {
+  font-size:12px!important; letter-spacing:.12em!important; font-weight:850!important;
+}
+body.restaurant-workspace-body .business-dashboard .dashboard-title {font-size:clamp(36px,3vw,46px)!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-subtitle {font-size:16px!important;color:#4b5563!important;line-height:1.6!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-location {font-size:14px!important;color:#3f4a58!important;gap:10px 22px!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-actions {gap:10px!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-action {font-size:13px!important;min-height:44px!important;padding:11px 16px!important;border-radius:10px!important;transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease,border-color .22s ease!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-action:hover {transform:translateY(-2px)!important;box-shadow:0 7px 18px rgba(28,38,50,.10)!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk {padding:24px!important;margin-bottom:22px!important;border-radius:16px!important;box-shadow:0 8px 28px rgba(25,35,50,.045)!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk h2 {font-size:25px!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk p {font-size:15px!important;color:#4b5563!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk-controls {display:flex!important;align-items:center!important;justify-content:flex-end!important;flex-wrap:wrap!important;gap:10px!important;max-width:100%!important}
+body.restaurant-workspace-body .business-dashboard .live-order-count,
+body.restaurant-workspace-body .business-dashboard #enable-order-alert-sound {font-size:13px!important;min-height:42px!important;padding:10px 14px!important}
+body.restaurant-workspace-body .business-dashboard .live-order-empty {font-size:14px!important;min-height:58px!important;padding:16px!important}
+body.restaurant-workspace-body .business-dashboard .live-order-desk-footnote {font-size:12px!important;color:#596473!important;margin-top:12px!important}
+body.restaurant-workspace-body .business-dashboard .analytics-grid {gap:18px!important;margin-bottom:22px!important;align-items:stretch!important}
+body.restaurant-workspace-body .business-dashboard .analytics-card {min-height:155px!important;padding:24px!important;border-radius:16px!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;gap:0!important;overflow-wrap:anywhere!important;box-shadow:0 5px 18px rgba(25,35,50,.04)!important;transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s ease,border-color .28s ease!important}
+body.restaurant-workspace-body .business-dashboard .analytics-card:hover {transform:translateY(-4px)!important;border-color:#d2d9e2!important;box-shadow:0 14px 30px rgba(25,35,50,.09)!important}
+body.restaurant-workspace-body .business-dashboard .analytics-label {font-size:13px!important;line-height:1.5!important;color:#3f4a58!important;font-weight:800!important;letter-spacing:.025em!important}
+body.restaurant-workspace-body .business-dashboard .analytics-value {font-size:clamp(32px,2.5vw,40px)!important;margin-top:14px!important;color:#171d26!important;line-height:1.12!important}
+body.restaurant-workspace-body .business-dashboard .analytics-meta {font-size:12px!important;line-height:1.55!important;color:#596473!important;margin-top:10px!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context {margin-bottom:24px!important;padding:20px 22px!important;border-radius:15px!important;box-shadow:0 5px 18px rgba(25,35,50,.035)!important;align-items:stretch!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context>div {padding:4px 18px!important;gap:8px!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context span {font-size:13px!important;color:#4b5563!important;font-weight:650!important}
+body.restaurant-workspace-body .business-dashboard .restaurant-overview-context strong {font-size:22px!important;color:#202630!important;line-height:1.35!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-grid {display:grid!important;grid-template-columns:minmax(0,1.55fr) minmax(300px,.85fr)!important;align-items:stretch!important;gap:20px!important;width:100%!important;margin:0!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-lower {display:grid!important;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)!important;align-items:stretch!important;gap:20px!important;width:100%!important;margin:20px 0 0!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-grid>.dashboard-card,
+body.restaurant-workspace-body .business-dashboard .dashboard-lower>.dashboard-card {width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;margin:0!important;box-sizing:border-box!important;overflow:hidden!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-card {padding:24px!important;border-radius:16px!important;box-shadow:0 5px 18px rgba(25,35,50,.04)!important;transition:transform .28s ease,box-shadow .28s ease!important}
+body.restaurant-workspace-body .business-dashboard .dashboard-card:hover {box-shadow:0 12px 28px rgba(25,35,50,.07)!important}
+body.restaurant-workspace-body .business-dashboard .card-heading {align-items:center!important;gap:14px!important;margin-bottom:20px!important}
+body.restaurant-workspace-body .business-dashboard .card-heading h2 {font-size:23px!important;line-height:1.3!important}
+body.restaurant-workspace-body .business-dashboard .card-heading span,
+body.restaurant-workspace-body .business-dashboard .card-heading a {font-size:13px!important;color:#4b5563!important}
+body.restaurant-workspace-body .business-dashboard .chart-wrap {height:clamp(220px,22vw,300px)!important;width:100%!important;min-width:0!important}
+body.restaurant-workspace-body .business-dashboard .revenue-chart {display:block!important;width:100%!important;height:100%!important;overflow:visible!important}
+body.restaurant-workspace-body .business-dashboard .chart-label {font-size:13px!important;fill:#596473!important}
+body.restaurant-workspace-body .business-dashboard .status-row,
+body.restaurant-workspace-body .business-dashboard .recent-order,
+body.restaurant-workspace-body .business-dashboard .product-row {padding:16px 0!important;gap:12px!important}
+body.restaurant-workspace-body .business-dashboard .status-label,
+body.restaurant-workspace-body .business-dashboard .order-info strong,
+body.restaurant-workspace-body .business-dashboard .order-side strong,
+body.restaurant-workspace-body .business-dashboard .product-name {font-size:15px!important;color:#202630!important}
+body.restaurant-workspace-body .business-dashboard .status-row span,
+body.restaurant-workspace-body .business-dashboard .order-info span,
+body.restaurant-workspace-body .business-dashboard .order-side span,
+body.restaurant-workspace-body .business-dashboard .product-quantity {font-size:13px!important;color:#4b5563!important}
+body.restaurant-workspace-body .business-dashboard .quick-title {margin:28px 0 14px!important;color:#202630!important;font-size:22px!important;letter-spacing:-.02em!important}
+body.restaurant-workspace-body .business-dashboard .quick-actions {grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:14px!important}
+body.restaurant-workspace-body .business-dashboard .quick-card {display:grid!important;grid-template-columns:52px minmax(0,1fr)!important;grid-template-rows:auto auto!important;column-gap:15px!important;row-gap:4px!important;align-items:center!important;min-height:104px!important;padding:20px!important;border-radius:15px!important;box-shadow:0 4px 16px rgba(25,35,50,.035)!important;transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease!important}
+body.restaurant-workspace-body .business-dashboard .quick-card:hover {transform:translateY(-4px)!important;box-shadow:0 12px 26px rgba(25,35,50,.085)!important}
+body.restaurant-workspace-body .business-dashboard .quick-card-icon {grid-row:1/3!important;width:48px!important;height:48px!important;display:grid!important;place-items:center!important;margin:0!important;font-size:23px!important;border-radius:13px!important}
+body.restaurant-workspace-body .business-dashboard .quick-card-title {font-size:16px!important;font-weight:850!important;line-height:1.35!important;margin:0!important;color:#202630!important}
+body.restaurant-workspace-body .business-dashboard .quick-card-text {font-size:13px!important;line-height:1.45!important;color:#596473!important}
+body.restaurant-workspace-body .business-dashboard .menu-section {margin-top:22px!important}
+body.restaurant-workspace-body .business-dashboard .menu-table {width:100%!important;border-collapse:separate!important;border-spacing:0 5px!important}
+body.restaurant-workspace-body .business-dashboard .menu-table th {font-size:12px!important;padding:14px!important;color:#4b5563!important}
+body.restaurant-workspace-body .business-dashboard .menu-table td {font-size:14px!important;padding:15px!important;color:#303947!important;vertical-align:middle!important}
+body.restaurant-workspace-body .business-dashboard .menu-name {font-size:15px!important;font-weight:800!important;color:#202630!important}
+body.restaurant-workspace-body .business-dashboard .menu-description {font-size:12px!important;line-height:1.5!important;color:#596473!important;margin-top:5px!important}
+body.restaurant-workspace-body .business-dashboard .empty-state {font-size:15px!important;color:#4b5563!important;line-height:1.65!important;padding:26px!important}
+/* Reveal motion is opt-in from JS so content remains visible if JS fails. */
+body.restaurant-workspace-body .business-dashboard .serva-reveal {opacity:0;transform:translateY(24px) scale(.99);transition:opacity .65s cubic-bezier(.16,1,.3,1),transform .65s cubic-bezier(.16,1,.3,1)}
+body.restaurant-workspace-body .business-dashboard .serva-reveal.is-visible {opacity:1;transform:translateY(0) scale(1)}
+body.restaurant-workspace-body .business-dashboard .serva-reveal-delay-1 {transition-delay:80ms}
+body.restaurant-workspace-body .business-dashboard .serva-reveal-delay-2 {transition-delay:150ms}
+body.restaurant-workspace-body .business-dashboard .serva-reveal-delay-3 {transition-delay:220ms}
+body.restaurant-workspace-body .business-dashboard .analytics-value.serva-counting {font-variant-numeric:tabular-nums}
+@media(max-width:1100px){body.restaurant-workspace-body .business-dashboard .dashboard-grid,body.restaurant-workspace-body .business-dashboard .dashboard-lower{grid-template-columns:minmax(0,1fr)!important}body.restaurant-workspace-body .business-dashboard .quick-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(max-width:760px){body.restaurant-workspace-body .business-dashboard .dashboard-title{font-size:34px!important}body.restaurant-workspace-body .business-dashboard .dashboard-subtitle{font-size:14px!important}body.restaurant-workspace-body .business-dashboard .live-order-desk{padding:18px!important}body.restaurant-workspace-body .business-dashboard .live-order-desk h2{font-size:22px!important}body.restaurant-workspace-body .business-dashboard .live-order-desk p{font-size:14px!important}body.restaurant-workspace-body .business-dashboard .analytics-card{min-height:145px!important;padding:17px!important}body.restaurant-workspace-body .business-dashboard .analytics-label{font-size:12px!important}body.restaurant-workspace-body .business-dashboard .analytics-value{font-size:30px!important}body.restaurant-workspace-body .business-dashboard .analytics-meta{font-size:11px!important}body.restaurant-workspace-body .business-dashboard .restaurant-overview-context{padding:14px!important}body.restaurant-workspace-body .business-dashboard .restaurant-overview-context>div{padding:9px!important}body.restaurant-workspace-body .business-dashboard .restaurant-overview-context span{font-size:11px!important}body.restaurant-workspace-body .business-dashboard .restaurant-overview-context strong{font-size:17px!important}body.restaurant-workspace-body .business-dashboard .dashboard-card{padding:18px!important}body.restaurant-workspace-body .business-dashboard .card-heading h2{font-size:20px!important}}
+@media(max-width:480px){body.restaurant-workspace-body .business-dashboard .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}body.restaurant-workspace-body .business-dashboard .analytics-card{min-height:142px!important;padding:14px!important}body.restaurant-workspace-body .business-dashboard .analytics-label{font-size:11px!important}body.restaurant-workspace-body .business-dashboard .analytics-value{font-size:27px!important}body.restaurant-workspace-body .business-dashboard .restaurant-overview-context{grid-template-columns:repeat(2,minmax(0,1fr))!important}body.restaurant-workspace-body .business-dashboard .quick-actions{grid-template-columns:minmax(0,1fr)!important}body.restaurant-workspace-body .business-dashboard .quick-card{min-height:88px!important}body.restaurant-workspace-body .business-dashboard .dashboard-action{font-size:12px!important;padding:10px!important}}
+@media(prefers-reduced-motion:reduce){body.restaurant-workspace-body .business-dashboard *,body.restaurant-workspace-body .restaurant-sidebar *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}body.restaurant-workspace-body .business-dashboard .serva-reveal{opacity:1!important;transform:none!important}}

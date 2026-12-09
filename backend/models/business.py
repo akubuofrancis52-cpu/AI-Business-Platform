@@ -46,6 +46,15 @@ class Business(db.Model):
         nullable=True
     )
 
+    # Public demo access is opt-in and must never be inferred from a name.
+    is_demo = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
+        index=True,
+    )
+
     owner_id = db.Column(
         db.Integer,
         db.ForeignKey("user.id"),

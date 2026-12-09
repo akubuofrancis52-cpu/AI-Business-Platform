@@ -690,6 +690,23 @@ def create_order_preview(
     if customer is None:
         return {"success": False, "message": "Customer could not be loaded."}
 
+    # Allergy safety is deterministic and runs before replacing any existing preview.
+    from services.allergen_safety import (
+        evaluate_customer_allergen_safety,
+        format_allergen_safety_message,
+    )
+    safety = evaluate_customer_allergen_safety(
+        business_id, customer.id, items,
+    )
+    if not safety["safe"]:
+        return {
+            "success": False,
+            "safety_blocked": True,
+            "message": format_allergen_safety_message(
+                safety, customer.language,
+            ),
+        }
+
     # --------------------------------------------------------
     from services.turn_idempotency import claim_turn_effect
     from services.whatsapp_lease import current_whatsapp_message_id
@@ -1027,6 +1044,24 @@ def confirm_pending_order(
                 "No valid menu items remain "
                 "in the order."
             )
+        }
+
+    # Last deterministic safety check: customer memory and menu assessments
+    # may have changed since the preview was first created.
+    from services.allergen_safety import (
+        evaluate_customer_allergen_safety,
+        format_allergen_safety_message,
+    )
+    safety = evaluate_customer_allergen_safety(
+        business_id, customer.id, final_items,
+    )
+    if not safety["safe"]:
+        return {
+            "success": False,
+            "safety_blocked": True,
+            "message": format_allergen_safety_message(
+                safety, customer.language,
+            ),
         }
 
     # ========================================================

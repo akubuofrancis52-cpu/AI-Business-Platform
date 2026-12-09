@@ -1,20 +1,22 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
-{% block title %}Business Settings • Botify{% endblock %}
+{% block title %}Business Settings • Serva{% endblock %}
 
-{% block content %}
-<section class="creation-page">
-    <div class="creation-shell auth-wide">
-        <div class="creation-hero glass-deep shadow-float">
-            <span class="eyebrow-pill centered">
-                <span class="eyebrow-dot sky"></span>
-                Business settings
-            </span>
-            <h1>Keep your business workspace accurate.</h1>
-            <p>Update the information customers see and the AI assistant uses across your experience.</p>
-        </div>
+{% block workspace_content %}
+<section class="settings-page">
+    <div class="settings-layout">
+        <header class="settings-intro">
+            <div class="settings-page-heading d-flex align-items-start justify-content-between flex-wrap gap-3">
+              <div>
+            <div class="settings-kicker"><span class="settings-kicker-dot"></span> WORKSPACE CONFIGURATION</div>
+            <h1>Restaurant settings</h1>
+            <p>Manage your restaurant profile, ordering rules, regional preferences, taxes and brand identity in one place.</p>
+              </div>
+              <a href="{{ url_for('business_dashboard', business_id=business.id) }}" class="btn btn-outline-secondary btn-sm">← Back to workspace</a>
+            </div>
+        </header>
 
-        <div class="form-panel glass shadow-soft">
+        <div class="card settings-panel">
             <div class="form-panel-head">
                 <div>
                     <span class="eyebrow-pill">
@@ -23,7 +25,7 @@
                     </span>
                     <h2>{{ business.name }}</h2>
                 </div>
-                <a href="/business/{{ business.id }}" class="btn-glass">← Dashboard</a>
+                <span class="settings-panel-context">Restaurant profile · Settings apply to new orders</span>
             </div>
 
             <form method="POST" class="premium-form">
@@ -176,7 +178,7 @@
                 </div>
 
                 <div class="form-actions">
-                    <a href="/business/{{ business.id }}" class="btn-glass">Cancel</a>
+                    <a href="{{ url_for('business_dashboard', business_id=business.id) }}" class="btn-glass">Cancel</a>
                     <button type="submit" class="btn-dark magnetic-target">
                         <span>Save settings</span><b>↗</b>
                     </button>

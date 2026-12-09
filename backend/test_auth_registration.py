@@ -12,6 +12,9 @@ def test_registration_rejects_password_shorter_than_twelve_characters():
         "email": f"short-{uuid4().hex}@example.test",
         "password": "short-pass1",
         "language": "English",
+        "restaurant_name": "Short Password Bistro",
+        "phone_number": "+229 97000000",
+        "avatar_id": "avatar_04",
     })
     assert response.status_code == 200
     assert b"Password must be at least 12 characters" in response.data
@@ -26,10 +29,18 @@ def test_registration_accepts_twelve_character_passphrase():
         "email": email,
         "password": "correct-horse-battery",
         "language": "English",
+        "restaurant_name": "Long Pass Bistro",
+        "phone_number": "+229 97000001",
+        "avatar_id": "avatar_08",
     })
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/login")
+    assert response.headers["Location"].endswith("/welcome/profile")
     with app.app_context():
         user = User.query.filter_by(email=email).first()
         assert user is not None
         assert user.password != "correct-horse-battery"
+        assert user.restaurant_name == "Long Pass Bistro"
+        assert user.phone_number == "+229 97000001"
+        assert user.avatar_id == "avatar_01"  # Avatar selection is optional after signup
+        from werkzeug.security import check_password_hash
+        assert check_password_hash(user.password, "correct-horse-battery")

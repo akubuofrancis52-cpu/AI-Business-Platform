@@ -1,0 +1,52 @@
+{% extends "portal_base.html" %}
+{% block title %}My account · Serva{% endblock %}
+{% block extra_css %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static', filename='css/serva-account-profile.css') }}?v=20261208.1">{% endblock %}
+{% block portal_content %}
+<section class="serva-profile-page" aria-label="Account profile settings">
+  <header class="serva-profile-heading"><span class="serva-profile-eyebrow">YOUR SERVA ACCOUNT</span><h1>Make it yours.</h1><p>Manage your account details and personal profile avatar. Your restaurant workspace stays separate.</p></header>
+  <div class="serva-profile-layout">
+    <section class="serva-profile-card serva-profile-identity">
+      <div class="serva-profile-current-avatar"><img src="{{ url_for('static', filename='images/avatars/' + (account_user.avatar_id or 'avatar_01') + '.svg') }}" alt="Your selected profile avatar" width="92" height="92"><span>PROFILE AVATAR</span></div>
+      <h2>{{ account_user.username }}</h2><p>{{ account_user.restaurant_name or 'Your restaurant' }}</p><span class="serva-profile-email">{{ account_user.email }}</span>
+      <a href="{{ url_for('verify_phone') }}" class="serva-profile-security-link">Account security &amp; phone verification ↗</a>
+    </section>
+    <section class="serva-profile-card">
+      <div class="serva-profile-section-head"><div><span class="serva-profile-eyebrow">ACCOUNT DETAILS</span><h2>Personal information</h2></div></div>
+      <form method="POST" class="serva-profile-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="serva-profile-field"><label for="username">Your name</label><input id="username" name="username" value="{{ account_user.username }}" minlength="2" maxlength="100" autocomplete="name" required></div>
+        <div class="serva-profile-field"><label for="restaurant_name">Restaurant name</label><input id="restaurant_name" name="restaurant_name" value="{{ account_user.restaurant_name or '' }}" minlength="2" maxlength="150" required></div>
+        <div class="serva-profile-field"><label for="email">Email address</label><input id="email" value="{{ account_user.email }}" readonly aria-describedby="email-note"><small id="email-note">Email changes are managed separately to protect account access.</small></div>
+        <div class="serva-profile-field"><label for="phone_number">Contact phone number</label><input id="phone_number" name="phone_number" type="tel" value="{{ account_user.phone_number or '' }}" autocomplete="tel" inputmode="tel" maxlength="32" required></div>
+        <div class="serva-profile-field"><label for="language">Preferred language</label><select id="language" name="language"><option value="English" {% if account_user.language == 'English' %}selected{% endif %}>English</option><option value="French" {% if account_user.language == 'French' %}selected{% endif %}>Français</option></select></div>
+        <button class="serva-profile-save" type="submit">Save account details <span>→</span></button>
+      </form>
+    </section>
+  </div>
+  <section class="serva-profile-card serva-avatar-customize" id="profile-avatar">
+    <div class="serva-profile-section-head"><div><span class="serva-profile-eyebrow">PERSONALIZE YOUR ACCOUNT</span><h2>Choose your avatar</h2><p>Pick a character, color palette and look that feels like you. You can update it anytime.</p></div></div>
+    <form method="POST" id="avatar-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="save_avatar">
+      <input type="hidden" name="avatar_id" id="selected-avatar-id" value="{{ account_user.avatar_id or 'avatar_01' }}">
+      <div class="serva-avatar-profile-grid">
+      {% for avatar_id in avatar_ids %}
+        <button type="button" class="serva-avatar-profile-option {% if (account_user.avatar_id or 'avatar_01') == avatar_id %}is-selected{% endif %}" data-avatar-id="{{ avatar_id }}" aria-pressed="{{ 'true' if (account_user.avatar_id or 'avatar_01') == avatar_id else 'false' }}" aria-label="Select {{ avatar_id.replace('_', ' ') }}">
+          <img src="{{ url_for('static', filename='images/avatars/' + avatar_id + '.svg') }}" alt="" width="88" height="88"><span>{{ avatar_id.replace('_', ' ')|title }}</span><b aria-hidden="true">✓</b>
+        </button>
+      {% endfor %}
+      </div>
+      <div class="serva-avatar-customize-footer"><p id="avatar-selection-status" aria-live="polite">Selected: {{ (account_user.avatar_id or 'avatar_01').replace('_', ' ')|title }}</p><button class="serva-profile-save" type="submit">Save avatar <span>→</span></button></div>
+    </form>
+  </section>
+</section>
+<script>
+document.querySelectorAll('.serva-avatar-profile-option').forEach((option) => {
+  option.addEventListener('click', () => {
+    document.querySelectorAll('.serva-avatar-profile-option').forEach((item) => { item.classList.remove('is-selected'); item.setAttribute('aria-pressed','false'); });
+    option.classList.add('is-selected'); option.setAttribute('aria-pressed','true');
+    document.getElementById('selected-avatar-id').value = option.dataset.avatarId;
+    document.getElementById('avatar-selection-status').textContent = 'Selected: ' + option.dataset.avatarId.replace('_',' ').replace(/\b\w/g, c => c.toUpperCase());
+  });
+});
+</script>
+{% endblock %}

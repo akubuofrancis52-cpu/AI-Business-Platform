@@ -93,3 +93,12 @@ def test_automatic_escalation_queues_message_before_ai_or_order_mutation(monkeyp
         assert record.status == "human_pending"
         assert conversation.response_source == "human_pending"
         assert conversation.message.startswith("My child has a peanut allergy")
+
+
+def test_personal_data_erasure_requests_escalate_to_human():
+    assert detect_human_escalation("Please delete all my data") == "privacy_or_data_request"
+    assert detect_human_escalation("Forget everything you know about me") == "privacy_or_data_request"
+    assert detect_human_escalation("Supprime mes données personnelles") == "privacy_or_data_request"
+    assert detect_human_escalation("Oublie tout ce que tu sais sur moi") == "privacy_or_data_request"
+    # Clearing ordinary food preferences is handled by the memory service, not staff escalation.
+    assert detect_human_escalation("Forget my food preferences") is None

@@ -12,6 +12,14 @@ class User(db.Model):
 
     password = db.Column(db.String(255), nullable=False)
 
+    phone_number = db.Column(db.String(32), unique=True, nullable=True)
+
+    phone_verified_at = db.Column(db.DateTime, nullable=True)
+
+    restaurant_name = db.Column(db.String(150), nullable=True)
+
+    avatar_id = db.Column(db.String(40), nullable=False, default="avatar_01", server_default="avatar_01")
+
     language = db.Column(
         db.String(20),
         default="English"

@@ -120,6 +120,52 @@ def _reconcile_inventory_or_fail(order):
     }
 
 
+def _allergen_safety_error(business_id, order):
+    """Reject an active-order mutation when any final line is unsafe or unknown."""
+    customer = Customer.query.filter_by(
+        id=order.customer_id,
+        business_id=business_id,
+    ).first()
+    if customer is None:
+        db.session.rollback()
+        return {
+            "success": False,
+            "safety_blocked": True,
+            "message": "I can't verify the customer's saved allergy information. Please contact restaurant staff before changing this order.",
+        }
+
+    items = [
+        {
+            "name": item.name,
+            "quantity": item.quantity,
+            "modifiers": item.modifiers,
+        }
+        for item in order.items
+    ]
+    from services.allergen_safety import (
+        evaluate_customer_allergen_safety,
+        format_allergen_safety_message,
+    )
+    safety = evaluate_customer_allergen_safety(
+        business_id,
+        customer.id,
+        items,
+    )
+    if safety.get("safe"):
+        return None
+
+    message = format_allergen_safety_message(
+        safety,
+        customer.language or "English",
+    )
+    db.session.rollback()
+    return {
+        "success": False,
+        "safety_blocked": True,
+        "message": message,
+    }
+
+
 def recalculate_order_total(
     order
 ):
@@ -461,6 +507,10 @@ def execute_order_action(
 
         item.quantity = quantity
 
+        safety_error = _allergen_safety_error(business_id, order)
+        if safety_error:
+            return safety_error
+
         inventory_error = _reconcile_inventory_or_fail(order)
         if inventory_error:
             return inventory_error
@@ -622,6 +672,10 @@ def execute_order_action(
                 order_item
             )
 
+        safety_error = _allergen_safety_error(business_id, order)
+        if safety_error:
+            return safety_error
+
         db.session.flush()
 
         inventory_error = _reconcile_inventory_or_fail(order)
@@ -773,6 +827,10 @@ def execute_order_action(
         old_item.special_instructions = customization["special_instructions"] or None
         old_item.quantity = old_quantity
         old_item.subtotal = float(customization["price"]) * old_quantity
+
+        safety_error = _allergen_safety_error(business_id, order)
+        if safety_error:
+            return safety_error
 
         inventory_error = _reconcile_inventory_or_fail(order)
         if inventory_error:

@@ -1,8 +1,8 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
 {% block title %}Human inbox • {{ business.name }}{% endblock %}
 
-{% block content %}
+{% block workspace_content %}
 <div class="page-shell">
     <section class="section-heading page-heading">
         <div>
@@ -10,9 +10,8 @@
             <h1>Human supervision inbox</h1>
             <p>{{ business.name }} · Messages waiting for a team response</p>
         </div>
-        <div class="heading-actions">
+        <div class="heading-actions d-flex align-items-center gap-2 flex-wrap">
             <span class="count-pill">{{ pending_count }} waiting</span>
-            <a href="/business/{{ business.id }}" class="btn-dark">← Dashboard</a>
         </div>
     </section>
 
@@ -26,7 +25,7 @@
         {% if pending %}
             <div class="conversation-list">
                 {% for conversation, customer, escalation_reason in pending %}
-                    <article class="conversation-item" id="conversation-{{ conversation.id }}">
+                    <article class="conversation-item card" id="conversation-{{ conversation.id }}">
                         <div class="panel-heading">
                             <div>
                                 <strong>{{ customer.name or "Unknown customer" }}</strong>
@@ -44,7 +43,7 @@
                             {% endif %}
                         </small>
                         <div style="margin-top:12px;">
-                            <a class="btn-dark" href="/business/{{ business.id }}/customer/{{ customer.id }}#conversation-{{ conversation.id }}">Open conversation</a>
+                            <a class="btn btn-primary btn-sm" href="/business/{{ business.id }}/customer/{{ customer.id }}#conversation-{{ conversation.id }}">Open conversation <span aria-hidden="true">↗</span></a>
                         </div>
                     </article>
                 {% endfor %}

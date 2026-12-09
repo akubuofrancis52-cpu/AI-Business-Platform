@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Make Serva yours · Profile setup{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/serva-profile-onboarding.css') }}?v=20261208.1">{% endblock %}
+{% block content %}
+<main class="serva-onboarding" aria-labelledby="serva-onboarding-title">
+  <header class="serva-onboarding-top"><a href="{{ url_for('dashboard') }}" class="serva-onboarding-brand"><img src="{{ url_for('static', filename='images/serva-logo-dark.svg') }}" alt="Serva" width="140" height="40"></a><span>ACCOUNT SETUP <i>OPTIONAL</i></span></header>
+  <section class="serva-onboarding-card">
+    <div class="serva-onboarding-intro"><div class="serva-onboarding-step">A LITTLE PERSONAL TOUCH <span>01 / 01</span></div><h1 id="serva-onboarding-title">Make it <span>yours.</span></h1><p>Choose a profile character to represent you in Serva. This is just for your account — your restaurant branding is managed separately.</p></div>
+    <form method="POST" id="serva-onboarding-avatar-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="save_avatar"><input type="hidden" name="avatar_id" id="onboarding-avatar-id" value="{{ account_user.avatar_id or 'avatar_01' }}">
+      <div class="serva-onboarding-avatar-grid">
+      {% for avatar_id in avatar_ids %}
+        <button type="button" class="serva-onboarding-avatar {% if (account_user.avatar_id or 'avatar_01') == avatar_id %}is-selected{% endif %}" data-avatar-id="{{ avatar_id }}" aria-pressed="{{ 'true' if (account_user.avatar_id or 'avatar_01') == avatar_id else 'false' }}" aria-label="Choose {{ avatar_id.replace('_',' ') }}">
+          <img src="{{ url_for('static', filename='images/avatars/' + avatar_id + '.svg') }}" alt="" width="88" height="88"><span>{{ avatar_id.replace('_',' ')|title }}</span><b aria-hidden="true">✓</b>
+        </button>
+      {% endfor %}
+      </div>
+      <div class="serva-onboarding-footer"><p id="onboarding-selected" aria-live="polite">Selected: {{ (account_user.avatar_id or 'avatar_01').replace('_',' ')|title }}</p><div class="serva-onboarding-actions"><button type="submit" name="action" value="skip" formnovalidate class="serva-onboarding-skip">Skip for now</button><button type="submit" class="serva-onboarding-continue">Choose avatar <span>→</span></button></div></div>
+    </form>
+    <div class="serva-onboarding-reassurance"><span>↗</span> You can change your avatar anytime in <a href="{{ url_for('account_profile') }}">My Profile settings</a>.</div>
+  </section>
+  <footer class="serva-onboarding-footnote">WELCOME TO SERVA <span>YOUR RESTAURANT. YOUR WAY.</span></footer>
+</main>
+<script>
+document.querySelectorAll('.serva-onboarding-avatar').forEach((option) => {
+  option.addEventListener('click', () => {
+    document.querySelectorAll('.serva-onboarding-avatar').forEach((item) => { item.classList.remove('is-selected'); item.setAttribute('aria-pressed','false'); });
+    option.classList.add('is-selected'); option.setAttribute('aria-pressed','true');
+    document.getElementById('onboarding-avatar-id').value = option.dataset.avatarId;
+    document.getElementById('onboarding-selected').textContent = 'Selected: ' + option.dataset.avatarId.replace('_',' ').replace(/\b\w/g, c => c.toUpperCase());
+    document.querySelector('.serva-onboarding-continue').innerHTML = 'Save avatar <span>→</span>';
+  });
+});
+</script>
+{% endblock %}

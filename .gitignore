@@ -27,3 +27,8 @@ instance/
 # Pre-change snapshots kept locally for recovery
 /backend/services/ai/agent.py.pre_*
 /backend/typescript
+
+# Local JavaScript dependencies
+**/node_modules/
+# Separate nested project/repository
+/G0DM0D3/

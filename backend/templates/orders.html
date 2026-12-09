@@ -1,11 +1,14 @@
-```html
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
 {% block title %}
 Orders • {{ business.name }}
 {% endblock %}
 
-{% block content %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/serva-orders-motion.js') }}?v=20261206.9" defer></script>
+{% endblock %}
+
+{% block workspace_content %}
 
 <div class="container-fluid">
 
@@ -45,7 +48,7 @@ Orders • {{ business.name }}
 
         <div class="order-stats">
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Pending
@@ -58,7 +61,7 @@ Orders • {{ business.name }}
             </div>
 
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Accepted
@@ -71,7 +74,7 @@ Orders • {{ business.name }}
             </div>
 
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Preparing
@@ -84,7 +87,7 @@ Orders • {{ business.name }}
             </div>
 
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Ready
@@ -97,7 +100,7 @@ Orders • {{ business.name }}
             </div>
 
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Active
@@ -110,7 +113,7 @@ Orders • {{ business.name }}
             </div>
 
 
-            <div class="order-stat float-card">
+            <div class="order-stat float-card card">
 
                 <div class="order-stat-label">
                     Paid Orders
@@ -174,7 +177,7 @@ Orders • {{ business.name }}
             %}
 
 
-            <article class="order-card flip-card">
+            <article class="card order-card flip-card">
 
                 <!-- ==================================================
                      TOP
@@ -844,4 +847,3 @@ Orders • {{ business.name }}
 </div>
 
 {% endblock %}
-```

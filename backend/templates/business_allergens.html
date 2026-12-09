@@ -1,0 +1,225 @@
+{% extends "restaurant_base.html" %}
+{% block title %}Allergen safety • {{ business.name }}{% endblock %}
+{% block extra_css %}
+{{ super() }}
+<style>
+.allergen-page{max-width:1180px;margin:0 auto;padding:28px 18px 64px;color:var(--text-primary,#18212f)}
+.allergen-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:26px;flex-wrap:wrap}
+.allergen-top h1{font-size:clamp(2rem,4vw,3.1rem);letter-spacing:-.045em;margin:8px 0}
+.allergen-top p{max-width:720px;color:var(--text-secondary,#687386);line-height:1.6}
+.allergen-section{background:rgba(255,255,255,.82);border:1px solid rgba(120,135,155,.2);border-radius:20px;padding:22px;margin:18px 0;box-shadow:0 12px 40px rgba(30,45,65,.05)}
+.allergen-section h2{margin:0 0 8px;font-size:1.35rem;letter-spacing:-.025em}
+.allergen-help{color:#687386;font-size:.92rem;line-height:1.55;margin:0 0 18px}
+.allergen-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.allergen-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.allergen-field.full{grid-column:1/-1}
+.allergen-field label{font-size:.85rem;font-weight:650;color:#354154}
+.allergen-field input,.allergen-field select,.allergen-field textarea{width:100%;border:1px solid #d8dee8;border-radius:11px;padding:11px 12px;background:#fff;color:#18212f;font:inherit;min-width:0}
+.allergen-field small{color:#718096;line-height:1.45}
+.allergen-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.allergen-button{border:0;border-radius:11px;padding:11px 16px;background:#172334;color:white;font-weight:650;cursor:pointer}
+.allergen-button.secondary{background:#edf1f6;color:#253246}
+.allergen-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.allergen-chip{border:1px solid #e0e6ee;border-radius:14px;padding:14px;background:#fff}
+.allergen-chip strong{display:block;margin-bottom:3px}
+.allergen-chip small{color:#687386;display:block;line-height:1.5}
+.allergen-status{display:inline-flex;border-radius:99px;padding:4px 9px;font-size:.75rem;font-weight:700;background:#eef2f7;color:#48566a;margin-top:8px}
+.allergen-status.active{background:#e5f6ed;color:#17633c}
+.allergen-status.archived{background:#f2f2f2;color:#656d78}
+.assessment-list{display:grid;gap:16px}
+.assessment-card{border:1px solid #e0e6ee;border-radius:16px;padding:16px;background:#fff}
+.assessment-card h3{margin:0 0 4px;font-size:1.1rem}
+.assessment-card>p{margin:0 0 14px;color:#687386;font-size:.88rem}
+.assessment-row{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;padding:13px 0;border-top:1px solid #edf0f4}
+.assessment-row:first-of-type{border-top:0}
+.assessment-row-title{font-weight:650;font-size:.9rem;align-self:center;overflow-wrap:anywhere}
+.assessment-row form{display:contents}
+.assessment-row .allergen-field{gap:4px}
+.assessment-row .allergen-field label{font-size:.76rem}
+.assessment-row .allergen-field input,.assessment-row .allergen-field select{padding:8px 9px;font-size:.86rem}
+.assessment-row .allergen-actions{grid-column:1/-1;margin:0}
+.allergen-warning{border-left:4px solid #d69a2d;background:#fff8e9;padding:13px 15px;border-radius:8px;color:#674d20;line-height:1.55;margin:14px 0}
+.coverage-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.coverage-stat{border:1px solid #e0e6ee;border-radius:14px;padding:15px;background:#fff}.coverage-stat strong{display:block;font-size:1.65rem;letter-spacing:-.04em}.coverage-stat small{color:#687386}.coverage-item-list{display:grid;gap:9px;margin-top:14px}.coverage-item{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid #e0e6ee;border-radius:12px;padding:12px 14px;background:#fff}.coverage-item small{display:block;color:#687386;margin-top:3px}.coverage-status{font-size:.76rem;font-weight:750;border-radius:99px;padding:5px 9px;white-space:nowrap;background:#eef2f7;color:#48566a}.coverage-status.verified{background:#e5f6ed;color:#17633c}.coverage-status.risk{background:#fff0ed;color:#9a3025}.coverage-status.incomplete,.coverage-status.unconfigured{background:#fff8e9;color:#805c18}.coverage-detail{margin-top:12px;border-top:1px solid #edf0f4;padding-top:10px}.coverage-detail ul{margin:8px 0 0;padding-left:20px;color:#687386;font-size:.86rem}.coverage-detail li{margin:4px 0}.allergen-empty{padding:18px;border:1px dashed #cbd4df;border-radius:14px;color:#687386;text-align:center}
+@media(max-width:760px){.coverage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.coverage-item{align-items:flex-start;flex-direction:column}.allergen-grid{grid-template-columns:1fr}.assessment-row{grid-template-columns:1fr 1fr}.assessment-row-title{grid-column:1/-1}.allergen-section{padding:16px}.allergen-page{padding-inline:12px}}
+</style>
+{% endblock %}
+{% block workspace_content %}
+<div class="allergen-page">
+    <div class="allergen-top">
+        <div>
+            <span class="eyebrow-pill">{{ business.name }} · RESTAURANT SAFETY</span>
+            <h1>Allergen management.</h1>
+            <p>Maintain the allergen information your ordering assistant uses to protect customers. Every restaurant owns its catalogue and menu assessments.</p>
+        </div>
+        <a href="{{ url_for('business_dashboard', business_id=business.id) }}" class="btn-glass">← Back to dashboard</a>
+    </div>
+
+    <div class="allergen-warning"><strong>Safety rule:</strong> missing or unverified information is treated as unknown, never allergen-free. An item is cleared for a recorded allergy only when the allergen is verified absent and cross-contact is verified as none.</div>
+
+    <section class="allergen-section card">
+        <h2>1. Restaurant allergen catalogue</h2>
+        <p class="allergen-help">Create canonical allergens once per restaurant. Add common English and French terms so customer allergy memories can be matched reliably. Use one allergen per entry.</p>
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="create_allergen">
+            <div class="allergen-grid">
+                <div class="allergen-field"><label for="allergen-code">Stable code</label><input id="allergen-code" name="code" maxlength="80" placeholder="e.g. peanut" required></div>
+                <div class="allergen-field"><label for="allergen-name">English name</label><input id="allergen-name" name="name" maxlength="120" placeholder="e.g. Peanut" required></div>
+                <div class="allergen-field"><label for="allergen-fr">French name (optional)</label><input id="allergen-fr" name="name_fr" maxlength="120" placeholder="e.g. Arachide"></div>
+                <div class="allergen-field"><label for="allergen-aliases">Aliases</label><input id="allergen-aliases" name="aliases" placeholder="peanuts, groundnut, arachides"><small>Separate aliases with commas or new lines.</small></div>
+            </div>
+            <div class="allergen-actions"><button class="allergen-button" type="submit">Save allergen</button></div>
+        </form>
+        <div style="height:1px;background:#edf0f4;margin:20px 0"></div>
+        {% if allergens %}
+        <div class="allergen-list">
+            {% for allergen in allergens %}
+            <div class="allergen-chip">
+                <strong>{{ allergen.name }}{% if allergen.name_fr %} · {{ allergen.name_fr }}{% endif %}</strong>
+                <small>Code: {{ allergen.code }}</small>
+                <small>Aliases: {{ allergen.aliases_json or '[]' }}</small>
+                <span class="allergen-status {{ 'active' if allergen.active else 'archived' }}">{{ 'Active' if allergen.active else 'Archived' }}</span>
+                <form method="POST" style="margin-top:10px">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="toggle_allergen">
+                    <input type="hidden" name="allergen_id" value="{{ allergen.id }}">
+                    <button class="allergen-button secondary" type="submit">{{ 'Archive' if allergen.active else 'Reactivate' }}</button>
+                </form>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="allergen-empty">No allergens configured yet. Add the allergens relevant to this restaurant before completing menu assessments.</div>
+        {% endif %}
+    </section>
+
+    <section class="allergen-section card" id="allergen-coverage">
+        <h2>2. Menu allergen coverage</h2>
+        <p class="allergen-help">Live coverage for currently available menu items. Every active allergen requires a verified base-dish assessment and a separate assessment for each configured add-on. Confirmed allergen presence or possible/controlled cross-contact is shown as risk; missing or unknown information is incomplete.</p>
+        {% if not coverage_report.configured %}
+        <div class="allergen-warning">No active allergens are configured yet. Coverage is not established and must not be treated as 100% safe.</div>
+        {% elif not coverage_report.available_menu_count %}
+        <div class="allergen-empty">There are no currently available menu items to assess.</div>
+        {% else %}
+        <div class="coverage-grid">
+            <div class="coverage-stat"><strong>{{ coverage_report.coverage_percent }}%</strong><small>Verified coverage</small></div>
+            <div class="coverage-stat"><strong>{{ coverage_report.totals.verified }}</strong><small>Verified clear scopes</small></div>
+            <div class="coverage-stat"><strong>{{ coverage_report.totals.risk }}</strong><small>Confirmed risk scopes</small></div>
+            <div class="coverage-stat"><strong>{{ coverage_report.totals.incomplete }}</strong><small>Incomplete scopes</small></div>
+        </div>
+        <div class="allergen-help">{{ coverage_report.available_menu_count }} available menu items · {{ coverage_report.active_allergen_count }} active allergens · {{ coverage_report.totals.required }} required checks{% if coverage_report.unavailable_menu_count %} · {{ coverage_report.unavailable_menu_count }} unavailable items excluded{% endif %}</div>
+        <div class="coverage-item-list">
+            {% for row in coverage_report['items'] %}
+            <div class="coverage-item">
+                <div><strong>{{ row.menu.name }}</strong><small>{{ row.counts.verified }} verified · {{ row.counts.risk }} risk · {{ row.counts.incomplete }} incomplete</small></div>
+                <span class="coverage-status {{ row.status }}">{{ {'verified':'Verified','risk':'Risk identified','incomplete':'Needs verification','unconfigured':'No allergen data'}[row.status] }}</span>
+                {% if row.details %}
+                <details class="coverage-detail" style="width:100%">
+                    <summary>View {{ row.details|length }} required checks</summary>
+                    <ul>{% for detail in row.details %}<li><strong>{{ detail.allergen }}</strong> · {{ detail.scope }} — {{ {'verified':'Verified clear','risk':'Risk identified','incomplete':'Incomplete / unknown'}[detail.status] }}{% if detail.reason %} ({{ detail.reason|replace('_',' ') }}){% endif %}</li>{% endfor %}</ul>
+                </details>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="allergen-section card" id="allergen-audit-history">
+        <h2>3. Change history</h2>
+        <p class="allergen-help">The latest 50 allergen catalogue and menu-assessment changes for this restaurant. Entries are recorded with the change in the same database transaction and are not editable from this page.</p>
+        {% if audit_history %}
+        <div class="coverage-item-list">
+            {% for event in audit_history %}
+            <article class="coverage-item" style="align-items:flex-start">
+                <div>
+                    <strong>{{ event.target_label }}</strong>
+                    <small>{{ event.event_type|replace('_',' ')|title }} · {{ event.actor.username if event.actor else 'Former / unavailable user' }}</small>
+                    <small>{{ event.created_at.strftime('%Y-%m-%d %H:%M UTC') if event.created_at else 'Time unavailable' }}</small>
+                    {% if event.before_json or event.after_json %}
+                    <details class="coverage-detail">
+                        <summary>View recorded change</summary>
+                        {% if event.before_json %}<small>Before: {{ event.before_json }}</small>{% endif %}
+                        {% if event.after_json %}<small>After: {{ event.after_json }}</small>{% endif %}
+                    </details>
+                    {% endif %}
+                </div>
+                <span class="coverage-status">{{ event.target_type|replace('_',' ')|title }}</span>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="allergen-empty">No allergen changes have been recorded yet.</div>
+        {% endif %}
+    </section>
+
+    <section class="allergen-section card">
+        <h2>4. Verify menu items and add-ons</h2>
+        <p class="allergen-help">Assess every active allergen for each dish. If the dish has configured add-ons, assess each add-on separately. These records are what the ordering safety evaluator reads.</p>
+        {% if not allergens %}
+        <div class="allergen-empty">Create at least one allergen in the catalogue first.</div>
+        {% elif not menu_items %}
+        <div class="allergen-empty">This restaurant has no menu items yet.</div>
+        {% else %}
+        <div class="assessment-list">
+            {% for menu in menu_items %}
+            <article class="assessment-card">
+                <h3>{{ menu.name }}</h3>
+                <p>{{ menu.category or 'Uncategorised' }} · {{ 'Available' if menu.available else 'Unavailable' }}</p>
+                {% for allergen in allergens if allergen.active %}
+                {% set assessment = assessment_lookup.get((menu.id, allergen.id, '')) %}
+                <div class="assessment-row">
+                    <div class="assessment-row-title">{{ allergen.name }} <span style="color:#8490a0;font-weight:400">· base dish</span></div>
+                    <form method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="save_assessment">
+                        <input type="hidden" name="menu_id" value="{{ menu.id }}">
+                        <input type="hidden" name="allergen_id" value="{{ allergen.id }}">
+                        <div class="allergen-field"><label>Ingredient presence</label><select name="presence_status" required>
+                            {% for value,label in [('unknown','Unknown'),('contains','Contains'),('may_contain','May contain'),('confirmed_absent','Verified absent')] %}<option value="{{ value }}" {{ 'selected' if assessment and assessment.presence_status == value else '' }}>{{ label }}</option>{% endfor %}
+                        </select></div>
+                        <div class="allergen-field"><label>Cross-contact</label><select name="cross_contact_status" required>
+                            {% for value,label in [('unknown','Unknown'),('possible','Possible'),('controlled','Controlled, not guaranteed absent'),('none','Verified none')] %}<option value="{{ value }}" {{ 'selected' if assessment and assessment.cross_contact_status == value else '' }}>{{ label }}</option>{% endfor %}
+                        </select></div>
+                        <div class="allergen-field full"><label>Verification source</label><input name="verification_source" maxlength="80" value="{{ assessment.verification_source if assessment else '' }}" placeholder="e.g. kitchen recipe review" required></div>
+                        <div class="allergen-field full"><label>Verification note (optional)</label><input name="verification_note" maxlength="255" value="{{ assessment.verification_note if assessment else '' }}" placeholder="Recipe / supplier / preparation notes"></div>
+                        <div class="allergen-actions"><button class="allergen-button" type="submit">Save {{ allergen.name }} assessment</button>
+                            {% if assessment and assessment.verified_at %}<small>Last verified: {{ assessment.verified_at.strftime('%Y-%m-%d %H:%M') }}</small>{% else %}<small>Not yet verified</small>{% endif %}
+                        </div>
+                    </form>
+                </div>
+                {% endfor %}
+                {% for modifier in menu_modifiers.get(menu.id, []) %}
+                    {% set modifier_name = modifier.get('name', '') %}
+                    {% for allergen in allergens if allergen.active %}
+                    {% set assessment = assessment_lookup.get((menu.id, allergen.id, normalize_modifier_key(modifier_name))) %}
+                    <div class="assessment-row">
+                        <div class="assessment-row-title">{{ allergen.name }} <span style="color:#8490a0;font-weight:400">· {{ modifier_name }}</span></div>
+                        <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="save_assessment">
+                            <input type="hidden" name="menu_id" value="{{ menu.id }}">
+                            <input type="hidden" name="allergen_id" value="{{ allergen.id }}">
+                            <input type="hidden" name="modifier_name" value="{{ modifier_name }}">
+                            <div class="allergen-field"><label>Ingredient presence</label><select name="presence_status" required>
+                                {% for value,label in [('unknown','Unknown'),('contains','Contains'),('may_contain','May contain'),('confirmed_absent','Verified absent')] %}<option value="{{ value }}" {{ 'selected' if assessment and assessment.presence_status == value else '' }}>{{ label }}</option>{% endfor %}
+                            </select></div>
+                            <div class="allergen-field"><label>Cross-contact</label><select name="cross_contact_status" required>
+                                {% for value,label in [('unknown','Unknown'),('possible','Possible'),('controlled','Controlled, not guaranteed absent'),('none','Verified none')] %}<option value="{{ value }}" {{ 'selected' if assessment and assessment.cross_contact_status == value else '' }}>{{ label }}</option>{% endfor %}
+                            </select></div>
+                            <div class="allergen-field full"><label>Verification source</label><input name="verification_source" maxlength="80" value="{{ assessment.verification_source if assessment else '' }}" placeholder="e.g. kitchen recipe review" required></div>
+                            <div class="allergen-field full"><label>Verification note (optional)</label><input name="verification_note" maxlength="255" value="{{ assessment.verification_note if assessment else '' }}" placeholder="Recipe / supplier / preparation notes"></div>
+                            <div class="allergen-actions"><button class="allergen-button" type="submit">Save {{ allergen.name }} assessment</button>
+                                {% if assessment and assessment.verified_at %}<small>Last verified: {{ assessment.verified_at.strftime('%Y-%m-%d %H:%M') }}</small>{% else %}<small>Not yet verified</small>{% endif %}
+                            </div>
+                        </form>
+                    </div>
+                    {% endfor %}
+                    {% endfor %}
+            </article>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

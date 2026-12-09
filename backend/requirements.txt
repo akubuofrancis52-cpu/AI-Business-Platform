@@ -33,3 +33,9 @@ requests==2.34.2
 
 psycopg[binary]==3.3.4
 Flask-WTF==1.2.2
+
+# Optional shared Redis rate-limit backend (REDIS_URL enables it).
+redis==6.4.0
+
+# Upstash Redis REST client for cache, rate limiting and ephemeral state
+upstash-redis>=1.4.0,<2.0

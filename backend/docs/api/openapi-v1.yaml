@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: Serva API
+  version: 1.0.0
+  description: Session-authenticated API for the Serva restaurant SaaS. Legacy routes remain available during incremental frontend migration.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /me:
+    get:
+      summary: Get current account profile
+      responses:
+        "200": { description: Authenticated safe profile }
+        "401": { description: Authentication required }
+  /businesses:
+    get:
+      summary: List businesses owned by the current account
+      responses:
+        "200": { description: Tenant-scoped business list }
+        "401": { description: Authentication required }
+  /businesses/{business_id}:
+    parameters:
+      - { name: business_id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Get details for an owned business
+      responses:
+        "200": { description: Business detail }
+        "401": { description: Authentication required }
+        "404": { description: Business not found or not owned by current account }
+  /businesses/{business_id}/menu:
+    parameters:
+      - { name: business_id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: List menu items for an owned business
+      responses:
+        "200": { description: Tenant-scoped menu items }
+        "401": { description: Authentication required }
+        "404": { description: Business not found or not owned by current account }
+  /businesses/{business_id}/dashboard:
+    parameters:
+      - { name: business_id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Dashboard KPI, chart, order status and recent activity summary
+      responses:
+        "200": { description: Dashboard data with revenue counting confirmed-paid orders only }
+        "401": { description: Authentication required }
+        "404": { description: Business not found or not owned by current account }
+  /businesses/{business_id}/orders:
+    parameters:
+      - { name: business_id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Paginated orders for an owned business
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Paginated order records }
+        "401": { description: Authentication required }
+        "404": { description: Business not found or not owned by current account }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session

@@ -11,197 +11,236 @@
     {
       "id": "en-order-001",
       "message": "I want two pizzas",
-      "expected": "order"
+      "expected": "order",
+      "language": "English"
     },
     {
       "id": "fr-order-001",
       "message": "Je voudrais une pizza",
-      "expected": "order"
+      "expected": "order",
+      "language": "French"
     },
     {
       "id": "en-order-002",
       "message": "I want a pizza and a lemonade",
-      "expected": "order"
+      "expected": "order",
+      "language": "English"
     },
     {
       "id": "fr-order-002",
       "message": "Ajoutez 10 boisson vous avez du coca cola",
-      "expected": "order"
+      "expected": "order",
+      "language": "French"
     },
     {
       "id": "fr-order-003",
       "message": "Je peux avoir deux shawarmas",
-      "expected": "order"
+      "expected": "order",
+      "language": "French"
     },
     {
       "id": "en-modify-001",
       "message": "Remove the lemonade",
-      "expected": "modify_order"
+      "expected": "modify_order",
+      "language": "English"
     },
     {
       "id": "fr-modify-001",
       "message": "Ajoutez une limonade",
-      "expected": "order"
+      "expected": "order",
+      "language": "French"
     },
     {
       "id": "fr-modify-002",
       "message": "Enlevez la pizza",
-      "expected": "modify_order"
+      "expected": "modify_order",
+      "language": "French"
     },
     {
       "id": "en-modify-002",
       "message": "Make it two",
-      "expected": "modify_order"
+      "expected": "modify_order",
+      "language": "English"
     },
     {
       "id": "fr-modify-003",
       "message": "Change la quantité à 2",
-      "expected": "modify_order"
+      "expected": "modify_order",
+      "language": "French"
     },
     {
       "id": "en-cancel-001",
       "message": "Cancel my order",
-      "expected": "cancel_order"
+      "expected": "cancel_order",
+      "language": "English"
     },
     {
       "id": "fr-cancel-001",
       "message": "Annulez ma commande",
-      "expected": "cancel_order"
+      "expected": "cancel_order",
+      "language": "French"
     },
     {
       "id": "fr-cancel-002",
       "message": "Je voudrais annuler ma commande",
-      "expected": "cancel_order"
+      "expected": "cancel_order",
+      "language": "French"
     },
     {
       "id": "en-menu-001",
       "message": "Show me the menu",
-      "expected": "menu_search"
+      "expected": "menu_search",
+      "language": "English"
     },
     {
       "id": "fr-menu-001",
       "message": "Voir les boissons",
-      "expected": "menu_search"
+      "expected": "menu_search",
+      "language": "French"
     },
     {
       "id": "fr-menu-002",
       "message": "Montrez-moi les pizzas",
-      "expected": "menu_search"
+      "expected": "menu_search",
+      "language": "French"
     },
     {
       "id": "en-menu-002",
       "message": "What pizzas do you have?",
-      "expected": "menu_search"
+      "expected": "menu_search",
+      "language": "English"
     },
     {
       "id": "en-info-001",
       "message": "Do you deliver?",
-      "expected": "restaurant_info"
+      "expected": "restaurant_info",
+      "language": "English"
     },
     {
       "id": "fr-info-001",
       "message": "Quels sont vos horaires ?",
-      "expected": "restaurant_info"
+      "expected": "restaurant_info",
+      "language": "French"
     },
     {
       "id": "fr-info-002",
       "message": "Faites-vous la livraison ?",
-      "expected": "restaurant_info"
+      "expected": "restaurant_info",
+      "language": "French"
     },
     {
       "id": "fr-info-003",
       "message": "Où êtes-vous situés ?",
-      "expected": "restaurant_info"
+      "expected": "restaurant_info",
+      "language": "French"
     },
     {
       "id": "en-info-002",
       "message": "What time do you close?",
-      "expected": "restaurant_info"
+      "expected": "restaurant_info",
+      "language": "English"
     },
     {
       "id": "en-recommend-001",
       "message": "What do you recommend?",
-      "expected": "recommendation"
+      "expected": "recommendation",
+      "language": "English"
     },
     {
       "id": "fr-recommend-001",
       "message": "Que me conseillez-vous ?",
-      "expected": "recommendation"
+      "expected": "recommendation",
+      "language": "French"
     },
     {
       "id": "fr-recommend-002",
       "message": "Quel plat me conseillez-vous ?",
-      "expected": "recommendation"
+      "expected": "recommendation",
+      "language": "French"
     },
     {
       "id": "en-recommend-002",
       "message": "I'm hungry, what should I get?",
-      "expected": "recommendation"
+      "expected": "recommendation",
+      "language": "English"
     },
     {
       "id": "en-feedback-001",
       "message": "The food was terrible",
-      "expected": "feedback"
+      "expected": "feedback",
+      "language": "English"
     },
     {
       "id": "fr-feedback-001",
       "message": "Le repas était délicieux",
-      "expected": "feedback"
+      "expected": "feedback",
+      "language": "French"
     },
     {
       "id": "en-chat-001",
       "message": "Hello",
-      "expected": "chat"
+      "expected": "chat",
+      "language": "English"
     },
     {
       "id": "fr-chat-001",
       "message": "Bonjour",
-      "expected": "chat"
+      "expected": "chat",
+      "language": "French"
     },
     {
       "id": "en-chat-002",
       "message": "I am just browsing",
-      "expected": "chat"
+      "expected": "chat",
+      "language": "English"
     },
     {
       "id": "fr-chat-002",
       "message": "Merci",
-      "expected": "chat"
+      "expected": "chat",
+      "language": "French"
     },
     {
       "id": "mix-chat-001",
       "message": "Bonjour, can I see the menu?",
-      "expected": "menu_search"
+      "expected": "menu_search",
+      "language": "Mixed"
     },
     {
       "id": "en-offtopic-001",
       "message": "Tell me a joke",
-      "expected": "off_topic"
+      "expected": "off_topic",
+      "language": "English"
     },
     {
       "id": "en-offtopic-002",
       "message": "Write me a poem",
-      "expected": "off_topic"
+      "expected": "off_topic",
+      "language": "English"
     },
     {
       "id": "en-offtopic-003",
       "message": "What is Python?",
-      "expected": "off_topic"
+      "expected": "off_topic",
+      "language": "English"
     },
     {
       "id": "fr-offtopic-001",
       "message": "Explique-moi la programmation",
-      "expected": "llm_required"
+      "expected": "llm_required",
+      "language": "French"
     },
     {
       "id": "ambiguous-001",
       "message": "Two",
-      "expected": "llm_required"
+      "expected": "llm_required",
+      "language": "Ambiguous"
     },
     {
       "id": "ambiguous-002",
       "message": "That one",
-      "expected": "llm_required"
+      "expected": "llm_required",
+      "language": "Ambiguous"
     }
   ]
 }

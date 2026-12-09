@@ -1,0 +1,869 @@
+{
+  "base_url": "http://127.0.0.1:5000",
+  "business_id": 1,
+  "routes": {
+    "overview": {
+      "path": "/business/1",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1",
+          "metrics": {
+            "title": "ronaldo eatery \u2022 Serva",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 248,
+              "y": 0,
+              "width": 1192,
+              "height": 5074
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-dashboard-premium.css?v=20261206.1",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1",
+          "metrics": {
+            "title": "ronaldo eatery \u2022 Serva",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 220,
+              "y": 0,
+              "width": 548,
+              "height": 6689
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-dashboard-premium.css?v=20261206.1",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1",
+          "metrics": {
+            "title": "ronaldo eatery \u2022 Serva",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 195
+            },
+            "main": {
+              "x": 0,
+              "y": 195,
+              "width": 390,
+              "height": 6248
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-dashboard-premium.css?v=20261206.1",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "orders": {
+      "path": "/business/1/orders",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/orders",
+          "metrics": {
+            "title": "Orders \u2022 ronaldo eatery",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 1000
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/orders",
+          "metrics": {
+            "title": "Orders \u2022 ronaldo eatery",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 1185
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/orders",
+          "metrics": {
+            "title": "Orders \u2022 ronaldo eatery",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 1550
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "customers": {
+      "path": "/business/1/customers",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/customers",
+          "metrics": {
+            "title": "Customers \u2022 ronaldo eatery",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 1515
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/customers",
+          "metrics": {
+            "title": "Customers \u2022 ronaldo eatery",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 1765
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/customers",
+          "metrics": {
+            "title": "Customers \u2022 ronaldo eatery",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 2013
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "inbox": {
+      "path": "/business/1/inbox",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/inbox",
+          "metrics": {
+            "title": "Human inbox \u2022 ronaldo eatery",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 1000
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/inbox",
+          "metrics": {
+            "title": "Human inbox \u2022 ronaldo eatery",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 1024
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/inbox",
+          "metrics": {
+            "title": "Human inbox \u2022 ronaldo eatery",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 844
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "ai": {
+      "path": "/business/1/ai",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/ai",
+          "metrics": {
+            "title": "AI Playground \u2022 ronaldo eatery",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 1761
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/ai",
+          "metrics": {
+            "title": "AI Playground \u2022 ronaldo eatery",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 2018
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/ai",
+          "metrics": {
+            "title": "AI Playground \u2022 ronaldo eatery",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 1968
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "allergens": {
+      "path": "/business/1/allergens",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/allergens",
+          "metrics": {
+            "title": "Allergen safety \u2022 ronaldo eatery",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 1844
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/allergens",
+          "metrics": {
+            "title": "Allergen safety \u2022 ronaldo eatery",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 2352
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/allergens",
+          "metrics": {
+            "title": "Allergen safety \u2022 ronaldo eatery",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 2316
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    },
+    "settings": {
+      "path": "/business/1/settings",
+      "viewports": {
+        "desktop": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/settings",
+          "metrics": {
+            "title": "Business Settings \u2022 Serva",
+            "bodyWidth": 1440,
+            "viewportWidth": 1440,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1000
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 1176,
+              "height": 2019
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "tablet": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/settings",
+          "metrics": {
+            "title": "Business Settings \u2022 Serva",
+            "bodyWidth": 768,
+            "viewportWidth": 768,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 264,
+              "height": 1024
+            },
+            "main": {
+              "x": 264,
+              "y": 0,
+              "width": 504,
+              "height": 3234
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        },
+        "mobile": {
+          "status": 200,
+          "url": "http://127.0.0.1:5000/business/1/settings",
+          "metrics": {
+            "title": "Business Settings \u2022 Serva",
+            "bodyWidth": 390,
+            "viewportWidth": 390,
+            "horizontalOverflow": false,
+            "sidebar": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 227
+            },
+            "main": {
+              "x": 0,
+              "y": 227,
+              "width": 390,
+              "height": 4384
+            },
+            "navLinks": 14,
+            "overflowEls": [],
+            "loadedStyles": [
+              "http://127.0.0.1:5000/static/css/serva-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-orders-redesign.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-workspace-v2.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-uiverse-workspace.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-operations-pages.css?v=20261206.14",
+              "http://127.0.0.1:5000/static/css/serva-sidebar.css?v=20261206.15"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "captures": [
+    "overview-desktop.png",
+    "overview-tablet.png",
+    "overview-mobile.png",
+    "orders-desktop.png",
+    "orders-tablet.png",
+    "orders-mobile.png",
+    "customers-desktop.png",
+    "customers-tablet.png",
+    "customers-mobile.png",
+    "inbox-desktop.png",
+    "inbox-tablet.png",
+    "inbox-mobile.png",
+    "ai-desktop.png",
+    "ai-tablet.png",
+    "ai-mobile.png",
+    "allergens-desktop.png",
+    "allergens-tablet.png",
+    "allergens-mobile.png",
+    "settings-desktop.png",
+    "settings-tablet.png",
+    "settings-mobile.png"
+  ],
+  "browser_errors": [],
+  "failed_requests": [],
+  "layout_checks": [
+    {
+      "route": "overview",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "overview",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "overview",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "orders",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "orders",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "orders",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "customers",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "customers",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "customers",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "inbox",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "inbox",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "inbox",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "ai",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "ai",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "ai",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "allergens",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "allergens",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "allergens",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "settings",
+      "viewport": "desktop",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "settings",
+      "viewport": "tablet",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    },
+    {
+      "route": "settings",
+      "viewport": "mobile",
+      "horizontal_overflow": false,
+      "overflow_elements": []
+    }
+  ]
+}

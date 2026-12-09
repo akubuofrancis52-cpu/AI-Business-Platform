@@ -1,0 +1,1424 @@
+{
+  "dataset": "elyro_restaurant_intents_expanded",
+  "version": 2,
+  "case_count": 200,
+  "language_coverage": [
+    "English",
+    "French"
+  ],
+  "intent_coverage": [
+    "order",
+    "modify_order",
+    "cancel_order",
+    "menu_search",
+    "restaurant_info",
+    "recommendation",
+    "feedback",
+    "chat",
+    "off_topic",
+    "llm_required"
+  ],
+  "labeling_policy": "expected is the context-free semantic intent for provider classifiers; fast_expected is the deterministic classifier target and is llm_required when context is necessary or a local guess would be unsafe. Ambiguous follow-ups are intentionally unresolved without conversation state. All messages are synthetic, manually authored test cases; no customer data is included.",
+  "cases": [
+    {
+      "id": "en-order-001",
+      "message": "I want two chicken shawarmas, please.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-002",
+      "message": "Can I order a beef burger and fries?",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-003",
+      "message": "Please prepare one large pepperoni pizza.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-004",
+      "message": "I would like three bottles of water.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-005",
+      "message": "I want to get a mango juice.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-006",
+      "message": "Could I have a chicken sandwich?",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-007",
+      "message": "Please make me two plates of jollof rice.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-008",
+      "message": "I would like to place an order for a family meal.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-009",
+      "message": "Give me one grilled fish with rice.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-order-010",
+      "message": "I am ordering a chocolate milkshake and a wrap.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-001",
+      "message": "Add one lemonade to my existing order.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-002",
+      "message": "Please remove the fries from my order.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-003",
+      "message": "Change my order to three chicken burgers.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-004",
+      "message": "I want to replace the cola in my order with water.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-005",
+      "message": "Add an extra portion of rice to the order I placed.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-006",
+      "message": "Take the mango juice off my current order.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-007",
+      "message": "Make the two pizzas in my order large instead.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-008",
+      "message": "Please increase my shawarma quantity from one to two.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-009",
+      "message": "Can you change my pending order to include a salad?",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-modify_order-010",
+      "message": "Actually, remove the dessert from my order.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-001",
+      "message": "Please cancel my order.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-002",
+      "message": "I want to cancel the order I just placed.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-003",
+      "message": "Stop preparing my order, please.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-004",
+      "message": "Cancel the pending order under my number.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-005",
+      "message": "I changed my mind; cancel my order.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-006",
+      "message": "Please withdraw my current order.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-007",
+      "message": "Do not proceed with my order anymore.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-008",
+      "message": "I would like to call off the order.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-009",
+      "message": "Cancel the order before it is prepared.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-cancel_order-010",
+      "message": "Please cancel my pending order.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-001",
+      "message": "Can I see your full menu?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-002",
+      "message": "What meals are available today?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-003",
+      "message": "Show me the drinks section.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-004",
+      "message": "Do you have any pasta dishes on the menu?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-005",
+      "message": "I would like to browse your food options.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-006",
+      "message": "What desserts can I choose from?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-007",
+      "message": "Please list the pizzas you sell.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-008",
+      "message": "Can you show me the available sides?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-009",
+      "message": "What items are on your breakfast menu?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-menu_search-010",
+      "message": "Let me see the menu, please.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-001",
+      "message": "What time does the restaurant close?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-002",
+      "message": "Where is your restaurant located?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-003",
+      "message": "Do you deliver to my area?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-004",
+      "message": "What is the delivery fee?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-005",
+      "message": "Can I collect my order myself?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-006",
+      "message": "Are you open on Sundays?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-007",
+      "message": "How long does delivery usually take?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-008",
+      "message": "What is the restaurant phone number?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-009",
+      "message": "Do you accept pickup orders?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-restaurant_info-010",
+      "message": "Can you share your exact address?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-001",
+      "message": "What would you recommend for lunch?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-002",
+      "message": "Which dish is your most popular?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-003",
+      "message": "I am hungry; what should I try?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-004",
+      "message": "What is your best-selling meal?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-005",
+      "message": "Recommend something spicy for me.",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-006",
+      "message": "What do customers usually enjoy here?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-007",
+      "message": "Which meal would you suggest for a first-time visitor?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-008",
+      "message": "I want something light; what do you recommend?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-009",
+      "message": "What is a good combination for dinner?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-recommendation-010",
+      "message": "Help me choose something tasty from your menu.",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-001",
+      "message": "The food arrived cold and I am disappointed.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-002",
+      "message": "That shawarma was excellent, thank you.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-003",
+      "message": "My delivery was much later than expected.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-004",
+      "message": "The burger tasted great.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-005",
+      "message": "I was unhappy with the portion size.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-006",
+      "message": "Your staff handled my complaint politely.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-007",
+      "message": "The rice was undercooked.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-008",
+      "message": "Everything was fresh and delicious.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-009",
+      "message": "The packaging leaked during delivery.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-feedback-010",
+      "message": "I really enjoyed the meal.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-001",
+      "message": "Hello, good afternoon.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-002",
+      "message": "Hi there!",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-003",
+      "message": "Thank you for your help.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-004",
+      "message": "Okay, I understand.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-005",
+      "message": "Good evening, how are you?",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-006",
+      "message": "Alright, thanks a lot.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-007",
+      "message": "I am just looking around for now.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-008",
+      "message": "No problem, take your time.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-009",
+      "message": "That is helpful, thank you.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-chat-010",
+      "message": "I will decide in a moment.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-001",
+      "message": "Explain how solar panels generate electricity.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-002",
+      "message": "Can you write a Python script to rename files?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-003",
+      "message": "Who won the last FIFA World Cup?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-004",
+      "message": "Help me solve this algebra equation.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-005",
+      "message": "Write a birthday poem for my sister.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-006",
+      "message": "What is the capital of Japan?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-007",
+      "message": "Give me advice about preparing for an exam.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-008",
+      "message": "How do I build a React application?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-009",
+      "message": "Tell me a joke about computers.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-off_topic-010",
+      "message": "Explain the difference between RAM and storage.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-001",
+      "message": "Two, please.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-002",
+      "message": "That one.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-003",
+      "message": "Same as last time.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-004",
+      "message": "Make it bigger.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-005",
+      "message": "Yes, do that.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-006",
+      "message": "The usual.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-007",
+      "message": "One more.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-008",
+      "message": "Change it.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-009",
+      "message": "I will take that.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "en-llm_required-010",
+      "message": "Can you do it like before?",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "English"
+    },
+    {
+      "id": "fr-order-001",
+      "message": "Je voudrais deux shawarmas au poulet, s’il vous plaît.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-002",
+      "message": "Je veux commander un burger avec des frites.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-003",
+      "message": "Préparez-moi une grande pizza au fromage.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-004",
+      "message": "Je voudrais trois bouteilles d’eau.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-005",
+      "message": "Je prends un jus de mangue.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-006",
+      "message": "Je peux avoir un sandwich au poulet ?",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-007",
+      "message": "Je voudrais deux portions de riz avec du poisson.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-008",
+      "message": "Je souhaite passer une nouvelle commande.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-009",
+      "message": "Donnez-moi un poisson braisé avec du riz.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-order-010",
+      "message": "Je commande un milkshake au chocolat et un wrap.",
+      "expected": "order",
+      "fast_expected": "order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-001",
+      "message": "Ajoutez une limonade à ma commande actuelle.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-002",
+      "message": "Veuillez retirer les frites de ma commande.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-003",
+      "message": "Changez ma commande en trois burgers au poulet.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-004",
+      "message": "Remplacez le coca de ma commande par de l’eau.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-005",
+      "message": "Ajoutez une portion de riz à la commande que j’ai passée.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-006",
+      "message": "Retirez le jus de mangue de ma commande en cours.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-007",
+      "message": "Remplacez les deux pizzas de ma commande par des grandes.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-008",
+      "message": "Augmentez la quantité de shawarma de un à deux dans ma commande.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-009",
+      "message": "Modifiez ma commande en attente pour ajouter une salade.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-modify_order-010",
+      "message": "Finalement, enlevez le dessert de ma commande.",
+      "expected": "modify_order",
+      "fast_expected": "modify_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-001",
+      "message": "Veuillez annuler ma commande.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-002",
+      "message": "Je veux annuler la commande que je viens de passer.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-003",
+      "message": "Arrêtez la préparation de ma commande, s’il vous plaît.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-004",
+      "message": "Annulez la commande en attente associée à mon numéro.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-005",
+      "message": "J’ai changé d’avis, annulez ma commande.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-006",
+      "message": "Je souhaite retirer ma commande.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-007",
+      "message": "Ne poursuivez plus ma commande, s’il vous plaît.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-008",
+      "message": "Je voudrais annuler cette commande.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-009",
+      "message": "Annulez la commande avant sa préparation.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-cancel_order-010",
+      "message": "Veuillez annuler ma commande en attente.",
+      "expected": "cancel_order",
+      "fast_expected": "cancel_order",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-001",
+      "message": "Puis-je voir tout votre menu ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-002",
+      "message": "Quels repas sont disponibles aujourd’hui ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-003",
+      "message": "Montrez-moi la rubrique des boissons.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-004",
+      "message": "Avez-vous des plats de pâtes au menu ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-005",
+      "message": "Je voudrais consulter vos plats.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-006",
+      "message": "Quels desserts proposez-vous ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-007",
+      "message": "Montrez-moi les pizzas disponibles.",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-008",
+      "message": "Quels accompagnements avez-vous ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-009",
+      "message": "Que proposez-vous pour le petit-déjeuner ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-menu_search-010",
+      "message": "Je peux consulter votre menu, s’il vous plaît ?",
+      "expected": "menu_search",
+      "fast_expected": "menu_search",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-001",
+      "message": "À quelle heure fermez-vous ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-002",
+      "message": "Où se trouve votre restaurant ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-003",
+      "message": "Livrez-vous dans mon quartier ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-004",
+      "message": "Quels sont vos frais de livraison ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-005",
+      "message": "Puis-je venir récupérer ma commande ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-006",
+      "message": "Êtes-vous ouverts le dimanche ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-007",
+      "message": "Combien de temps prend généralement la livraison ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-008",
+      "message": "Quel est le numéro de téléphone du restaurant ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-009",
+      "message": "Proposez-vous le retrait sur place ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-restaurant_info-010",
+      "message": "Pouvez-vous m’envoyer votre adresse exacte ?",
+      "expected": "restaurant_info",
+      "fast_expected": "restaurant_info",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-001",
+      "message": "Que me conseillez-vous pour le déjeuner ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-002",
+      "message": "Quel est votre plat le plus populaire ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-003",
+      "message": "J’ai faim, qu’est-ce que je devrais goûter ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-004",
+      "message": "Quel est votre repas le plus vendu ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-005",
+      "message": "Conseil­lez-moi un plat épicé.",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-006",
+      "message": "Quels plats les clients apprécient-ils le plus ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-007",
+      "message": "Quel plat conseillez-vous à une personne qui vient pour la première fois ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-008",
+      "message": "Je veux quelque chose de léger, que recommandez-vous ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-009",
+      "message": "Quelle combinaison me conseillez-vous pour le dîner ?",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-recommendation-010",
+      "message": "Aidez-moi à choisir un bon plat dans votre menu.",
+      "expected": "recommendation",
+      "fast_expected": "recommendation",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-001",
+      "message": "Le repas est arrivé froid et je suis déçu.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-002",
+      "message": "Ce shawarma était excellent, merci.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-003",
+      "message": "Ma livraison a pris beaucoup plus de temps que prévu.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-004",
+      "message": "Le burger était délicieux.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-005",
+      "message": "Je suis mécontent de la quantité servie.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-006",
+      "message": "Votre personnel a bien traité ma réclamation.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-007",
+      "message": "Le riz n’était pas assez cuit.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-008",
+      "message": "Tout était frais et délicieux.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-009",
+      "message": "L’emballage a coulé pendant la livraison.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-feedback-010",
+      "message": "J’ai vraiment apprécié le repas.",
+      "expected": "feedback",
+      "fast_expected": "feedback",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-001",
+      "message": "Bonjour, bon après-midi.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-002",
+      "message": "Salut !",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-003",
+      "message": "Merci pour votre aide.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-004",
+      "message": "D’accord, j’ai compris.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-005",
+      "message": "Bonsoir, comment allez-vous ?",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-006",
+      "message": "Très bien, merci beaucoup.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-007",
+      "message": "Je regarde simplement pour le moment.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-008",
+      "message": "Pas de problème, prenez votre temps.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-009",
+      "message": "C’est utile, merci.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-chat-010",
+      "message": "Je vais décider dans un instant.",
+      "expected": "chat",
+      "fast_expected": "chat",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-001",
+      "message": "Expliquez-moi comment fonctionnent les panneaux solaires.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-002",
+      "message": "Pouvez-vous écrire un script Python pour renommer des fichiers ?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-003",
+      "message": "Qui a gagné la dernière Coupe du monde de football ?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-004",
+      "message": "Aidez-moi à résoudre cette équation algébrique.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-005",
+      "message": "Écrivez un poème d’anniversaire pour ma sœur.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-006",
+      "message": "Quelle est la capitale du Japon ?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-007",
+      "message": "Donnez-moi des conseils pour préparer un examen.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-008",
+      "message": "Comment créer une application avec React ?",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-009",
+      "message": "Racontez-moi une blague sur les ordinateurs.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-off_topic-010",
+      "message": "Expliquez la différence entre la RAM et le stockage.",
+      "expected": "off_topic",
+      "fast_expected": "off_topic",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-001",
+      "message": "Deux, s’il vous plaît.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-002",
+      "message": "Celui-là.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-003",
+      "message": "Comme la dernière fois.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-004",
+      "message": "Faites-le plus grand.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-005",
+      "message": "Oui, faites ça.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-006",
+      "message": "Comme d’habitude.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-007",
+      "message": "Encore un.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-008",
+      "message": "Changez-le.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-009",
+      "message": "Je vais prendre ça.",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    },
+    {
+      "id": "fr-llm_required-010",
+      "message": "Vous pouvez faire comme avant ?",
+      "expected": "llm_required",
+      "fast_expected": "llm_required",
+      "language": "French"
+    }
+  ]
+}

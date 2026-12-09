@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="restaurant-admin-shell page">
+    <aside class="restaurant-sidebar navbar navbar-vertical navbar-expand-lg" aria-label="Restaurant navigation">
+        <a class="restaurant-platform-brand" href="/dashboard" aria-label="Serva dashboard">
+            <img src="{{ url_for('static', filename='images/serva-mark.svg') }}" alt="" width="34" height="30">
+            <span>SERVA<small>RESTAURANT OS</small></span>
+        </a>
+        <div class="restaurant-sidebar-divider"></div>
+        <a class="restaurant-sidebar-brand" href="{{ url_for('business_dashboard', business_id=business.id) }}">
+            <span class="restaurant-brand-mark">{{ business.name[:1]|upper }}</span>
+            <span><strong>{{ business.name }}</strong><small>RESTAURANT ADMIN</small></span>
+        </a>
+
+        <div class="restaurant-sidebar-label">WORKSPACE</div>
+        <nav class="restaurant-sidebar-nav" aria-label="Workspace">
+            <a href="{{ url_for('business_dashboard', business_id=business.id) }}" {% if request.endpoint == 'business_dashboard' %}class="is-active" aria-current="page"{% endif %}><span>▦</span> Overview</a>
+            <a href="{{ url_for('view_orders', business_id=business.id) }}" {% if request.endpoint == 'view_orders' %}class="is-active" aria-current="page"{% endif %}><span>▤</span> Orders <em>{{ active_orders|default(0) }}</em></a>
+            <a href="{{ url_for('business_dashboard', business_id=business.id) }}#menu-section"><span>☷</span> Menu</a>
+            <a href="{{ url_for('customers', business_id=business.id) }}" {% if request.endpoint in ('customers', 'customer_profile') %}class="is-active" aria-current="page"{% endif %}><span>♙</span> Customers</a>
+            <a href="{{ url_for('human_supervision_inbox', business_id=business.id) }}" {% if request.endpoint == 'human_supervision_inbox' %}class="is-active" aria-current="page"{% endif %}><span>▢</span> WhatsApp inbox</a>
+        </nav>
+
+        <div class="restaurant-sidebar-label">MANAGEMENT</div>
+        <nav class="restaurant-sidebar-nav" aria-label="Management">
+            <a href="{{ url_for('ai_playground', business_id=business.id) }}" {% if request.endpoint in ('ai_playground', 'ai_order') %}class="is-active" aria-current="page"{% endif %}><span>✳</span> AI assistant</a>
+            <a href="{{ url_for('manage_business_allergens', business_id=business.id) }}" {% if request.endpoint == 'manage_business_allergens' %}class="is-active" aria-current="page"{% endif %}><span>✚</span> Allergen safety</a>
+            <a href="{{ url_for('business_settings', business_id=business.id) }}" {% if request.endpoint == 'business_settings' %}class="is-active" aria-current="page"{% endif %}><span>⚙</span> Restaurant settings</a>
+            <a href="{{ url_for('verify_phone') }}" {% if request.endpoint == 'verify_phone' %}class="is-active" aria-current="page"{% endif %}><span>♧</span> Account security</a>
+        </nav>
+
+        <div class="restaurant-sidebar-bottom">
+            <div class="restaurant-sidebar-help">Need a hand?<small>Manage your restaurant with your AI assistant.</small></div>
+            <a href="{{ url_for('ai_playground', business_id=business.id) }}" class="restaurant-help-link">Open assistant ↗</a>
+            <a href="{{ url_for('dashboard') }}" class="restaurant-switch-link">← All businesses</a>
+            <a href="{{ url_for('verify_phone') }}" class="restaurant-switch-link">Account security & phone</a>
+            <form method="POST" action="{{ url_for('logout') }}" class="restaurant-logout-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Sign out</button>
+            </form>
+        </div>
+    </aside>
+
+    <main class="restaurant-admin-main page-wrapper" id="serva-workspace">
+        <div class="restaurant-workspace-bar navbar navbar-expand-md">
+            <div>
+                <span class="restaurant-breadcrumb d-none d-sm-inline">{{ business.name }}</span>
+                <span class="restaurant-breadcrumb-separator">/</span>
+                <strong>{% if request.endpoint == 'view_orders' %}Orders{% elif request.endpoint in ('customers', 'customer_profile') %}Customers{% elif request.endpoint == 'business_settings' %}Settings{% elif request.endpoint == 'human_supervision_inbox' %}WhatsApp inbox{% elif request.endpoint in ('ai_playground', 'ai_order') %}AI assistant{% elif request.endpoint == 'manage_business_allergens' %}Allergen safety{% else %}Overview{% endif %}</strong>
+            </div>
+            <div class="restaurant-workspace-actions">
+                <span class="restaurant-workspace-label">Restaurant workspace</span>
+                <span class="restaurant-avatar" title="{{ business.name }}">{{ business.name[:1]|upper }}</span>
+            </div>
+        </div>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="flash-container restaurant-flash-container">
+                {% for category, message in messages %}
+                <div class="flash-message {{ category }}">{{ message }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        {% endwith %}
+        <div class="page-body">
+            {% block workspace_content %}{% endblock %}
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-apple-tokens.css') }}?v=20261207.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/tabler.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-workspace.css') }}?v=20261206.14">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-orders-redesign.css') }}?v=20261206.14">
+    <style id="serva-critical-workspace-layout">
+      body.restaurant-workspace-body{display:block!important;margin:0!important;padding:0!important;overflow-x:hidden!important;background:#f5f6f8!important;font-family:\"SF Pro\",-apple-system,BlinkMacSystemFont,sans-serif!important}
+      body.restaurant-workspace-body .app-header,body.restaurant-workspace-body .background{display:none!important}
+      body.restaurant-workspace-body .page-content{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
+      body.restaurant-workspace-body .restaurant-admin-shell.page{display:grid!important;grid-template-columns:252px minmax(0,1fr)!important;gap:0!important;width:100%!important;max-width:none!important;min-height:100vh!important;margin:0!important;padding:0!important;background:#f5f6f8!important}
+      body.restaurant-workspace-body .restaurant-admin-main.page-wrapper{display:block!important;grid-column:2!important;position:relative!important;width:auto!important;min-width:0!important;max-width:none!important;min-height:100vh!important;margin:0!important;padding:0!important;overflow:visible!important;background:#f5f6f8!important;transform:none!important}
+      body.restaurant-workspace-body .restaurant-admin-main .restaurant-workspace-bar.navbar.navbar-expand-md{position:relative!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;flex-wrap:nowrap!important;width:100%!important;height:60px!important;min-height:60px!important;margin:0!important;padding:0 32px!important;gap:16px!important;background:#fff!important;border:0!important;border-bottom:1px solid #e2e5e9!important;transform:none!important}
+      body.restaurant-workspace-body .restaurant-admin-main .restaurant-workspace-bar>div,body.restaurant-workspace-body .restaurant-admin-main .restaurant-workspace-actions{display:flex!important;flex-direction:row!important;align-items:center!important;gap:10px!important;min-width:0!important;width:auto!important;margin:0!important;padding:0!important;white-space:nowrap!important}
+      body.restaurant-workspace-body .restaurant-admin-main .page-body{display:block!important;width:100%!important;margin:0!important;padding:0!important;background:#f5f6f8!important}
+      body.restaurant-workspace-body .restaurant-admin-main .page-body>.container-fluid{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0 clamp(22px,3vw,42px)!important}
+      @media(max-width:680px){body.restaurant-workspace-body .restaurant-admin-shell.page{display:flex!important;flex-direction:column!important}body.restaurant-workspace-body .restaurant-admin-main.page-wrapper{width:100%!important}body.restaurant-workspace-body .restaurant-admin-main .restaurant-workspace-bar.navbar.navbar-expand-md{padding:0 14px!important}body.restaurant-workspace-body .restaurant-admin-main .page-body>.container-fluid{padding:0 13px!important}}
+    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-workspace-v2.css') }}?v=20261206.14">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-uiverse-workspace.css') }}?v=20261206.14">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-operations-pages.css') }}?v=20261206.14">
+    <script src="{{ url_for('static', filename='js/serva-workspace-motion-v2.js') }}?v=20261206.14" defer></script>
+    {% if request.endpoint == 'business_dashboard' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-dashboard-premium.css') }}?v=20261206.1">
+    {% endif %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-sidebar.css') }}?v=20261206.15">
+    {% if request.endpoint == 'business_dashboard' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-apple-dashboard.css') }}?v=20261207.1">
+    {% endif %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-workspace-apple-polish.css') }}?v=20261207.16">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-watermelon-dashboard.css') }}?v=20261208.1">
+    {% if request.endpoint == 'business_dashboard' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='glisse/serva-glisse-demo.css') }}?v=20261208.1">
+    {% endif %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-sidebar-redesign.css') }}?v=20261208.5">
+    <script src="{{ url_for('static', filename='js/serva-watermelon-dashboard.js') }}?v=20261208.1" defer></script>
+    {% if request.endpoint == 'business_dashboard' %}
+    <script type="module" src="{{ url_for('static', filename='glisse/serva-glisse-demo.js') }}?v=20261208.1"></script>
+    {% endif %}
+    <script src="{{ url_for('static', filename='js/htmx.min.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/serva-workspace.js') }}" defer></script>
+{% endblock %}

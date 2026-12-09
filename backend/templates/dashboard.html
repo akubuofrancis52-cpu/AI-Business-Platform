@@ -1,89 +1,51 @@
-{% extends "base.html" %}
-{% block title %}Dashboard • Botify{% endblock %}
-{% block content %}
-<div class="page-shell">
-    <section class="dashboard-hero premium-hero hero-animated">
-        <div class="hero-copy">
-            <span class="eyebrow-pill"><span class="eyebrow-dot mint"></span>AI Platform Online</span>
-            <h1>Run your businesses from one intelligent workspace.</h1>
-            <p>Manage restaurants, monitor customers, automate conversations and process AI-powered orders from a clean command center.</p>
-            <div class="hero-actions">
-                <a href="/create-business" class="btn-dark">Create business <span>↗</span></a>
-                <a href="#businesses" class="btn-glass">View businesses <span class="btn-dot"></span></a>
-            </div>
-        </div>
-        <div class="hero-orb-card glass-deep shadow-float">
-            <div class="hero-orb-mark">AI</div>
-            <div class="hero-orb-lines"><span></span><span></span><span></span></div>
-            <div class="hero-orb-status"><i></i> Automations ready</div>
-        </div>
-    </section>
-
-    <section class="stats-grid premium-stats">
-        <article class="metric-card glass shadow-soft">
-            <span class="metric-label">Businesses</span>
-            <strong>{{ businesses|length }}</strong>
-            <small>Connected workspaces</small>
-        </article>
-        <article class="metric-card glass shadow-soft tint-peach">
-            <span class="metric-label">AI assistant</span>
-            <strong>Ready</strong>
-            <small>Customer conversations</small>
-        </article>
-        <article class="metric-card glass shadow-soft tint-mint">
-            <span class="metric-label">Automation</span>
-            <strong>24/7</strong>
-            <small>Always-on workflows</small>
-        </article>
-    </section>
-
-    <section id="businesses" class="section-block">
-        <div class="section-heading">
-            <div>
-                <span class="eyebrow-pill"><span class="eyebrow-dot peach"></span>Your workspace</span>
-                <h2>My businesses</h2>
-                <p>Open a workspace to manage its menu, customers, orders and AI assistant.</p>
-            </div>
-            <a href="/create-business" class="btn-dark">+ New business</a>
-        </div>
-
-        {% if businesses %}
-        <div class="business-grid">
-            {% for business in businesses %}
-            <article class="business-card glass shadow-soft flip-card">
-                <div class="card-topline"><span class="status-badge"><i></i>Online</span><span class="card-index">0{{ loop.index }}</span></div>
-                <div class="business-icon">B</div>
-                <h3>{{ business.name }}</h3>
-                <p class="muted">{{ business.business_type }}</p>
-                <p class="business-address">{{ business.address or "Address not set" }}</p>
-                <div class="card-footer-line">
-                    <a href="/business/{{ business.id }}" class="btn-dark btn-small">Open dashboard <span>↗</span></a>
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-        {% else %}
-        <div class="empty-panel glass shadow-soft">
-            <div class="empty-icon">+</div>
-            <h3>Your first business starts here.</h3>
-            <p>Create a workspace, add your menu and let the AI assistant handle customer conversations.</p>
-            <a href="/create-business" class="btn-dark">Create business</a>
-        </div>
+{% extends "portal_base.html" %}
+{% block title %}Your restaurants · Serva{% endblock %}
+{% block portal_content %}
+<header class="portal-dashboard-hero" aria-labelledby="portal-dashboard-title">
+    <div class="portal-dashboard-hero-copy">
+        {% if account_user %}
+        <a href="{{ url_for('account_profile') }}" class="serva-account-avatar-chip" aria-label="Manage your account profile">
+            <img src="{{ url_for('static', filename='images/avatars/' + (account_user.avatar_id or 'avatar_01') + '.svg') }}" alt="{{ account_user.username }} profile avatar" width="42" height="42">
+            <span><strong>{{ account_user.username }}</strong><small>{{ account_user.restaurant_name or account_user.email }}</small></span><b aria-hidden="true">↗</b>
+        </a>
         {% endif %}
-    </section>
-
-    <section class="section-block">
-        <div class="section-heading compact">
-            <div><span class="eyebrow-pill"><span class="eyebrow-dot sky"></span>Shortcuts</span><h2>Quick actions</h2></div>
-        </div>
-        <div class="quick-actions premium-actions">
-            <a href="/create-business" class="action-card glass shadow-soft"><span class="action-icon peach">+</span><strong>New business</strong><small>Create another workspace</small></a>
-            {% if businesses %}
-            <a href="/business/{{ businesses[0].id }}/ai" class="action-card glass shadow-soft"><span class="action-icon sky">AI</span><strong>AI assistant</strong><small>Test customer conversations</small></a>
-            <a href="/business/{{ businesses[0].id }}/orders" class="action-card glass shadow-soft"><span class="action-icon mint">↗</span><strong>Orders</strong><small>Review order activity</small></a>
-            <a href="/business/{{ businesses[0].id }}/customers" class="action-card glass shadow-soft"><span class="action-icon peach">◎</span><strong>Customers</strong><small>Manage your CRM</small></a>
-            {% endif %}
-        </div>
-    </section>
-</div>
+        <p class="portal-dashboard-eyebrow">YOUR RESTAURANT WORKSPACE</p>
+        <h1 id="portal-dashboard-title">Run your restaurants.<br><span>All from one place.</span></h1>
+        <p>Keep menus, orders, customers and daily operations organised in one workspace.</p>
+        {% if businesses %}
+        <a href="{{ url_for('create_business') }}" class="portal-primary-btn portal-dashboard-hero-action"><span aria-hidden="true">+</span> Add restaurant</a>
+        {% endif %}
+    </div>
+    <div class="portal-dashboard-hero-media" aria-hidden="true">
+        <img src="{{ url_for('static', filename='images/auth-food-background.20261201.webp') }}" alt="" fetchpriority="high">
+        <span class="portal-dashboard-hero-wash"></span>
+    </div>
+</header>
+{% if businesses %}
+<section aria-labelledby="restaurant-list-heading">
+    <div class="portal-section-head">
+        <h2 id="restaurant-list-heading">All restaurants</h2>
+        <span class="badge rounded-pill">{{ businesses|length }} {{ 'workspace' if businesses|length == 1 else 'workspaces' }}</span>
+    </div>
+    <div class="portal-workspace-list">
+        {% for business in businesses %}
+        <article class="portal-workspace-card card">
+            <div class="portal-workspace-monogram" aria-hidden="true">{{ (business.name or 'R')[:1]|upper }}</div>
+            <div class="portal-workspace-details">
+                <h3>{{ business.name }}</h3>
+                <p>{{ business.business_type or 'Restaurant' }}{% if business.address %}<span aria-hidden="true"> · </span>{{ business.address }}{% endif %}</p>
+            </div>
+            <a class="portal-open-workspace" href="{{ url_for('business_dashboard', business_id=business.id) }}">Open workspace <span aria-hidden="true">↗</span></a>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+{% else %}
+<section class="portal-empty-state card">
+    <div class="portal-empty-mark" aria-hidden="true">+</div>
+    <h2>Your first restaurant starts here.</h2>
+    <p>Add a restaurant to start managing its menu, orders and customers with Serva.</p>
+    <a href="{{ url_for('create_business') }}" class="portal-primary-btn">Add your first restaurant <span aria-hidden="true">↗</span></a>
+</section>
+{% endif %}
 {% endblock %}

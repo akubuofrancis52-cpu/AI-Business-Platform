@@ -1,17 +1,17 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 
 {% block title %}
 AI Order Creator • {{ business.name }}
 {% endblock %}
 
 
-{% block content %}
+{% block workspace_content %}
 
 <div class="container-fluid">
 
     <div class="ai-order-page">
 
-        <div class="ai-order-shell">
+        <div class="ai-order-shell card">
 
             <!-- ==========================
                  HEADER
@@ -32,7 +32,7 @@ AI Order Creator • {{ business.name }}
                         </h1>
 
                         <div class="ai-order-subtitle">
-                            AI Order Intelligence • Botify
+                            AI Order Intelligence • Serva
                         </div>
 
                     </div>
@@ -470,7 +470,7 @@ AI Order Creator • {{ business.name }}
 
                                 <p>
                                     Enter a customer request and click
-                                    Generate Order. Botify will analyze
+                                    Generate Order. Serva will analyze
                                     it against the restaurant's real menu.
                                 </p>
 

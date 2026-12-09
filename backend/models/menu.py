@@ -1,7 +1,20 @@
+from sqlalchemy import Index
+
 from database.db import db
 
 
 class Menu(db.Model):
+    # Supports the manual order form's tenant + availability filter and
+    # category/name sort without scanning the full menu table per request.
+    __table_args__ = (
+        Index(
+            "ix_menu_business_available_category_name",
+            "business_id",
+            "available",
+            "category",
+            "name",
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
 

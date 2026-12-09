@@ -75,3 +75,55 @@ def test_csrf_setting_rejects_ambiguous_values():
 
     with pytest.raises(SecurityConfigurationError, match="true or false"):
         resolve_csrf_enabled({"APP_ENV": "development", "WTF_CSRF_ENABLED": "sometimes"})
+
+
+def test_rate_limits_are_enabled_by_default():
+    from security_config import resolve_rate_limits_enabled
+
+    assert resolve_rate_limits_enabled({}) is True
+    assert resolve_rate_limits_enabled({"APP_ENV": "development"}) is True
+
+
+def test_production_and_staging_cannot_disable_rate_limits():
+    from security_config import resolve_rate_limits_enabled
+
+    for environment in ("production", "prod", "staging"):
+        with pytest.raises(SecurityConfigurationError, match="cannot be disabled"):
+            resolve_rate_limits_enabled({
+                "APP_ENV": environment,
+                "RATE_LIMITS_ENABLED": "false",
+            })
+
+
+def test_rate_limit_setting_rejects_ambiguous_values():
+    from security_config import resolve_rate_limits_enabled
+
+    with pytest.raises(SecurityConfigurationError, match="true or false"):
+        resolve_rate_limits_enabled({
+            "APP_ENV": "development",
+            "RATE_LIMITS_ENABLED": "sometimes",
+        })
+
+
+def test_test_environment_can_explicitly_disable_rate_limits():
+    from security_config import resolve_rate_limits_enabled
+
+    assert resolve_rate_limits_enabled({
+        "APP_ENV": "test",
+        "RATE_LIMITS_ENABLED": "false",
+    }) is False
+
+
+def test_application_uses_https_preferred_scheme_for_staging_and_production():
+    from app import APP_ENV, app
+
+    expected = "https" if APP_ENV in {"production", "prod", "staging"} else "http"
+    assert app.config["PREFERRED_URL_SCHEME"] == expected
+
+
+def test_local_staging_launcher_overrides_preferred_scheme_to_loopback_http():
+    from pathlib import Path
+
+    launcher = Path(__file__).with_name("run_staging.py").read_text()
+    assert 'app.config["PREFERRED_URL_SCHEME"] = "http"' in launcher
+    assert 'app.run(host="127.0.0.1"' in launcher

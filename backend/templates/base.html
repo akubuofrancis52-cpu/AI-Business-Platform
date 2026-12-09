@@ -3,6 +3,7 @@
 <head>
 
     <meta charset="UTF-8">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/serva-mark.svg') }}">
 
     <meta
         name="viewport"
@@ -10,41 +11,33 @@
     >
 
     <title>
-        {% block title %}Botify AI{% endblock %}
+        {% block title %}Serva — The Operating System for Restaurants{% endblock %}
     </title>
 
     <meta
         name="description"
-        content="Botify AI Business Platform"
+        content="Serva — The Operating System for Restaurants. Restaurant operations, orders, menus, customers, and AI automation in one workspace."
     >
 
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-
-    <link
-        rel="preconnect"
-        href="https://fonts.gstatic.com"
-        crossorigin
-    >
-
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
-        rel="stylesheet"
-    >
-
-    <!-- MAIN APPLICATION CSS -->
-    <link
-        rel="stylesheet"
-        href="{{ url_for('static', filename='css/style.css') }}"
-    >
+    {% if request.endpoint in ("login", "register", "forgot_password", "reset_password") %}
+    <link rel="preload" as="image" fetchpriority="high" href="{{ url_for('static', filename='images/auth-food-background.20261201.webp') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-auth-refined.css') }}?v=20261207.3">
+    {% else %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.20261201.2.css') }}">
+    {% endif %}
 
     {% block extra_css %}{% endblock %}
+    {% if request.endpoint in ('business_dashboard', 'view_orders', 'customers', 'customer_profile', 'human_supervision_inbox', 'ai_playground', 'ai_order', 'manage_business_allergens', 'business_settings', 'create_menu', 'edit_menu', 'create_order', 'modify_order', 'ai_order_modify') %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/serva-sidebar-redesign.css') }}?v=20261208.4">
+    {% endif %}
 
 </head>
 
-<body class="app-body">
+<body class="app-body{% if request.endpoint in ('login', 'register', 'forgot_password', 'reset_password') %} auth-entry-body{% endif %}{% if request.endpoint == 'dashboard' %} serva-dashboard-page{% endif %}{% if request.endpoint in ('business_dashboard', 'view_orders', 'customers', 'customer_profile', 'human_supervision_inbox', 'ai_playground', 'ai_order', 'manage_business_allergens', 'business_settings', 'create_menu', 'edit_menu', 'create_order', 'modify_order', 'ai_order_modify') %} restaurant-workspace-body{% endif %}">
 
+    {% if request.endpoint not in ("login", "register", "forgot_password", "reset_password") %}
     <!-- =========================
          BACKGROUND
     ========================== -->
@@ -64,6 +57,9 @@
     </div>
 
 
+    {% endif %}
+
+    {% if request.endpoint not in ("login", "register", "forgot_password", "reset_password") %}
     <!-- =========================
          NAVBAR
     ========================== -->
@@ -77,21 +73,13 @@
                 class="brand-lockup"
             >
 
-                <div class="brand-mark">
-                    B
-                </div>
-
-                <div class="brand-copy">
-
-                    <strong>
-                        botify
-                    </strong>
-
-                    <small>
-                        AI BUSINESS PLATFORM
-                    </small>
-
-                </div>
+                <img
+                    class="brand-logo"
+                    src="{{ url_for('static', filename='images/serva-logo-dark.svg') }}"
+                    alt="Serva — The Operating System for Restaurants"
+                    width="220"
+                    height="56"
+                >
 
             </a>
 
@@ -145,6 +133,8 @@
     </header>
 
 
+    {% endif %}
+
     <!-- =========================
          PAGE CONTENT
     ========================== -->
@@ -180,155 +170,12 @@
 
 
     <!-- =========================
-         PAGE LOADER
-    ========================== -->
-
-    <div
-        id="page-loader"
-        class="page-loader"
-        aria-hidden="true"
-    >
-
-        <div class="loader-box">
-
-            <div class="loader-logo">
-                B
-            </div>
-
-            <div class="loader-name">
-                botify
-            </div>
-
-            <div class="loader-bar">
-                <span></span>
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- =========================
          GLOBAL JAVASCRIPT
     ========================== -->
 
-    <script>
-
-        document.addEventListener(
-            "DOMContentLoaded",
-            function () {
-
-                document.body.classList.add("loaded");
-
-                const loader =
-                    document.getElementById("page-loader");
-
-                if (loader) {
-
-                    setTimeout(
-                        function () {
-
-                            loader.classList.add("hidden");
-
-                        },
-                        350
-                    );
-
-                }
-
-            }
-        );
-
-
-        /*
-         * Button click animation
-         */
-
-        document.addEventListener(
-            "click",
-            function (event) {
-
-                const target =
-                    event.target.closest(
-                        "button, .btn, .nav-pill"
-                    );
-
-                if (!target) {
-                    return;
-                }
-
-                const ripple =
-                    document.createElement("span");
-
-                ripple.className =
-                    "click-ripple";
-
-                const rect =
-                    target.getBoundingClientRect();
-
-                ripple.style.left =
-                    (event.clientX - rect.left) + "px";
-
-                ripple.style.top =
-                    (event.clientY - rect.top) + "px";
-
-                target.appendChild(ripple);
-
-                setTimeout(
-                    function () {
-
-                        ripple.remove();
-
-                    },
-                    650
-                );
-
-            }
-        );
-
-
-        /*
-         * Prevent double-submit
-         */
-
-        document.addEventListener(
-            "submit",
-            function (event) {
-
-                const form = event.target;
-
-                if (!form.matches("form")) {
-                    return;
-                }
-
-                const submitButton =
-                    form.querySelector(
-                        'button[type="submit"]'
-                    );
-
-                if (!submitButton) {
-                    return;
-                }
-
-                setTimeout(
-                    function () {
-
-                        submitButton.disabled = true;
-
-                        submitButton.dataset.originalText =
-                            submitButton.innerHTML;
-
-                        submitButton.innerHTML =
-                            "Processing...";
-
-                    },
-                    10
-                );
-
-            }
-        );
-
-    </script>
+    {% if request.endpoint not in ("login", "register", "forgot_password", "reset_password") %}
+    <script src="{{ url_for('static', filename='js/app.20261201.js') }}" defer></script>
+    {% endif %}
 
 
     {% block scripts %}{% endblock %}

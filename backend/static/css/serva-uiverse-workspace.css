@@ -1,0 +1,73 @@
+/* Serva workspace system: adapted from Uiverse Galaxy community components.
+   Sources: Buttons/AKAspidey01_selfish-puma-31.html (lift/floater hover),
+   Cards/0senno_warm-cheetah-38.html (card depth + rounded container),
+   Toggle-switches/AbanoubMagdy1_fluffy-octopus-90.html (switch motion).
+   Keep adaptations accessible, restrained, and consistent with Serva operations UI.
+   Uiverse Galaxy is MIT licensed; creator + Uiverse attribution retained in SOURCES.md. */
+:root{--sv-ink:#17212b;--sv-muted:#526171;--sv-soft:#758394;--sv-line:#e2e8ef;--sv-surface:#fff;--sv-canvas:#f3f6fa;--sv-primary:#ed842f;--sv-primary-dark:#c6631d;--sv-accent:#ed842f;--sv-good:#16875d;--sv-danger:#c43b46;--sv-radius:16px;--sv-shadow:0 5px 22px rgba(22,34,52,.055);--sv-shadow-hover:0 16px 34px rgba(22,34,52,.11)}
+body.restaurant-workspace-body{background:var(--sv-canvas)!important;color:var(--sv-ink)!important;font-family:Inter,"SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;font-size:14px!important}
+body.restaurant-workspace-body .restaurant-admin-shell{background:var(--sv-canvas)!important}
+body.restaurant-workspace-body .restaurant-sidebar{background:#111a27!important;border-right:1px solid #253143!important;color:#e9eff7!important}
+body.restaurant-workspace-body .restaurant-platform-brand{padding-bottom:18px!important}
+body.restaurant-workspace-body .restaurant-platform-brand span{color:#f7f9fc!important;font-size:15px!important;font-weight:850!important;letter-spacing:.13em!important}
+body.restaurant-workspace-body .restaurant-platform-brand small{color:#8391a4!important;font-size:9px!important;letter-spacing:.13em!important}
+body.restaurant-workspace-body .restaurant-sidebar-brand{padding:12px!important;background:#1b2738!important;border:1px solid #2b3b51!important;border-radius:13px!important}
+body.restaurant-workspace-body .restaurant-brand-mark{background:linear-gradient(145deg,#ffb16f,#ed842f)!important;color:white!important;border-radius:11px!important;box-shadow:0 7px 20px #6440d633!important}
+body.restaurant-workspace-body .restaurant-sidebar-brand strong{color:#f2f5fa!important;font-size:13px!important}
+body.restaurant-workspace-body .restaurant-sidebar-brand small{color:#93a1b4!important;font-size:10px!important}
+body.restaurant-workspace-body .restaurant-sidebar-label{color:#8291a5!important;font-size:10px!important;font-weight:800!important;letter-spacing:.13em!important;margin:22px 9px 9px!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a{color:#b8c4d3!important;border:1px solid transparent!important;border-radius:10px!important;font-size:13px!important;font-weight:600!important;transition:background .18s ease,color .18s ease,border-color .18s ease,transform .18s ease!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a>span{color:#9aa9bc!important;font-size:16px!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a:hover{background:#202d40!important;color:#fff!important;transform:translateX(2px)!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a.is-active{background:linear-gradient(100deg,#6d45dc2b,#6d45dc12)!important;border-color:#7553d84a!important;color:#fff!important;box-shadow:inset 3px 0 #8b6aff!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a.is-active>span{color:#a58aff!important}
+body.restaurant-workspace-body .restaurant-sidebar .restaurant-sidebar-nav a em{margin-left:auto!important;background:#ed842f!important;color:#fff!important;border-radius:999px!important;font-size:11px!important;font-style:normal!important;font-weight:800!important;padding:3px 7px!important}
+body.restaurant-workspace-body .restaurant-sidebar-bottom{margin-top:auto!important;padding-top:18px!important;border-top:1px solid #29374a!important}
+body.restaurant-workspace-body .restaurant-sidebar-help{color:#f3f6fa!important;font-size:12px!important;font-weight:700!important}
+body.restaurant-workspace-body .restaurant-sidebar-help small{color:#8c9aaf!important;font-size:11px!important;line-height:1.5!important}
+body.restaurant-workspace-body .restaurant-help-link{display:flex!important;align-items:center!important;justify-content:center!important;background:#ed842f!important;color:white!important;border-radius:10px!important;padding:11px!important;font-size:12px!important;font-weight:800!important;text-decoration:none!important;transition:transform .2s ease,box-shadow .2s ease!important}
+body.restaurant-workspace-body .restaurant-help-link:hover{transform:translateY(-2px)!important;box-shadow:0 8px 20px #7049de55!important}
+body.restaurant-workspace-body .restaurant-switch-link,body.restaurant-workspace-body .restaurant-logout-form button{color:#aebacd!important;font-size:12px!important}
+body.restaurant-workspace-body .restaurant-workspace-bar{background:#fff!important;box-shadow:0 2px 8px #1a2b3c04!important}
+body.restaurant-workspace-body .restaurant-breadcrumb{color:#758394!important;font-size:12px!important}
+body.restaurant-workspace-body .restaurant-breadcrumb-separator{color:#c1cad5!important}
+body.restaurant-workspace-body .restaurant-workspace-bar strong{color:#17212b!important;font-size:13px!important;font-weight:800!important}
+body.restaurant-workspace-body .restaurant-workspace-label{color:#758394!important;font-size:11px!important}
+body.restaurant-workspace-body .restaurant-avatar{display:grid!important;place-items:center!important;background:linear-gradient(140deg,#a58aff,#6844d6)!important;color:white!important;width:34px!important;height:34px!important;border-radius:11px!important;font-weight:850!important}
+body.restaurant-workspace-body .page-body>.container-fluid{padding-top:28px!important;padding-bottom:42px!important}
+body.restaurant-workspace-body .page-body h1{color:#17212b!important;font-size:clamp(29px,3vw,38px)!important;letter-spacing:-.045em!important;line-height:1.15!important;font-weight:850!important}
+body.restaurant-workspace-body .page-body h2{color:#202b38!important;font-size:22px!important;letter-spacing:-.025em!important;font-weight:800!important}
+body.restaurant-workspace-body .page-body h3{color:#263445!important;font-size:17px!important;font-weight:750!important}
+body.restaurant-workspace-body .page-body p,body.restaurant-workspace-body .page-body .text-muted{color:#596879!important;line-height:1.65!important}
+body.restaurant-workspace-body .page-body .card,body.restaurant-workspace-body .page-body .panel,body.restaurant-workspace-body .page-body .section-card,body.restaurant-workspace-body .page-body .dashboard-card,body.restaurant-workspace-body .page-body .analytics-card,body.restaurant-workspace-body .page-body .quick-card,body.restaurant-workspace-body .page-body .table-responsive,body.restaurant-workspace-body .page-body form:not(.restaurant-logout-form),body.restaurant-workspace-body .page-body .settings-card,body.restaurant-workspace-body .page-body .inbox-panel,body.restaurant-workspace-body .page-body .customer-card,body.restaurant-workspace-body .page-body .ai-panel{background:#fff!important;border:1px solid var(--sv-line)!important;border-radius:var(--sv-radius)!important;box-shadow:var(--sv-shadow)!important;min-width:0!important;transition:box-shadow .25s ease,border-color .25s ease,transform .25s cubic-bezier(.2,.8,.2,1)!important}
+body.restaurant-workspace-body .page-body .card:hover,body.restaurant-workspace-body .page-body .panel:hover,body.restaurant-workspace-body .page-body .section-card:hover,body.restaurant-workspace-body .page-body .dashboard-card:hover,body.restaurant-workspace-body .page-body .analytics-card:hover,body.restaurant-workspace-body .page-body .quick-card:hover,body.restaurant-workspace-body .page-body .settings-card:hover,body.restaurant-workspace-body .page-body .customer-card:hover{border-color:#d4dbe5!important;box-shadow:var(--sv-shadow-hover)!important}
+body.restaurant-workspace-body .page-body .card-header{background:transparent!important;border-bottom:1px solid #edf1f5!important;padding:20px 22px!important}
+body.restaurant-workspace-body .page-body .card-body{padding:22px!important}
+body.restaurant-workspace-body .page-body .btn,body.restaurant-workspace-body .page-body button,body.restaurant-workspace-body .page-body input[type=submit]{border-radius:10px!important;font-size:13px!important;font-weight:750!important;min-height:40px!important;transition:transform .18s ease,box-shadow .18s ease,background .18s ease!important}
+body.restaurant-workspace-body .page-body .btn:hover,body.restaurant-workspace-body .page-body button:hover,body.restaurant-workspace-body .page-body input[type=submit]:hover{transform:translateY(-1px)!important;box-shadow:0 7px 18px #192b3c15!important}
+body.restaurant-workspace-body .page-body .btn-primary,body.restaurant-workspace-body .page-body button.btn-primary,body.restaurant-workspace-body .page-body input[type=submit]{background:#ed842f!important;border-color:#ed842f!important;color:#fff!important}
+body.restaurant-workspace-body .page-body .btn-primary:hover,body.restaurant-workspace-body .page-body button.btn-primary:hover{background:#5530c3!important}
+body.restaurant-workspace-body .page-body .btn-secondary,body.restaurant-workspace-body .page-body .btn-outline-primary{background:#fff!important;border-color:#dce3ec!important;color:#354457!important}
+body.restaurant-workspace-body .page-body input:not([type=checkbox]):not([type=radio]):not([type=hidden]),body.restaurant-workspace-body .page-body select,body.restaurant-workspace-body .page-body textarea{width:100%!important;max-width:100%!important;min-height:44px!important;background:#fff!important;border:1px solid #d9e1ea!important;border-radius:10px!important;padding:10px 13px!important;color:#17212b!important;font-size:13px!important;box-shadow:inset 0 1px 2px #17212b05!important;transition:border-color .18s ease,box-shadow .18s ease!important}
+body.restaurant-workspace-body .page-body input:focus,body.restaurant-workspace-body .page-body select:focus,body.restaurant-workspace-body .page-body textarea:focus{outline:0!important;border-color:#8c70e5!important;box-shadow:0 0 0 3px #7955dd20!important}
+body.restaurant-workspace-body .page-body label{display:block!important;color:#334356!important;font-size:12px!important;font-weight:750!important;margin-bottom:7px!important}
+body.restaurant-workspace-body .page-body table{width:100%!important;border-collapse:separate!important;border-spacing:0!important}
+body.restaurant-workspace-body .page-body table thead th{background:#f6f8fb!important;color:#68788a!important;font-size:10px!important;font-weight:850!important;letter-spacing:.08em!important;text-transform:uppercase!important;border-bottom:1px solid #e4eaf1!important;padding:14px 16px!important}
+body.restaurant-workspace-body .page-body table tbody td{color:#344356!important;font-size:13px!important;padding:15px 16px!important;border-bottom:1px solid #edf1f5!important;vertical-align:middle!important}
+body.restaurant-workspace-body .page-body table tbody tr{transition:background .15s ease!important}
+body.restaurant-workspace-body .page-body table tbody tr:hover{background:#f8f9fc!important}
+body.restaurant-workspace-body .page-body .badge,body.restaurant-workspace-body .page-body .status-badge{border-radius:999px!important;padding:5px 9px!important;font-size:10px!important;font-weight:850!important;letter-spacing:.025em!important}
+body.restaurant-workspace-body .page-body .alert,body.restaurant-workspace-body .restaurant-flash-container .flash-message{border-radius:12px!important;border:1px solid #e2e8ef!important;padding:14px 17px!important;font-size:13px!important;line-height:1.55!important}
+body.restaurant-workspace-body .page-body .empty-state{background:#f8fafc!important;border:1px dashed #d4deea!important;border-radius:14px!important;padding:28px!important;text-align:center!important;color:#617286!important}
+body.restaurant-workspace-body .page-body .form-actions,body.restaurant-workspace-body .page-body .toolbar,body.restaurant-workspace-body .page-body .page-actions{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;flex-wrap:wrap!important;margin-bottom:20px!important}
+body.restaurant-workspace-body .page-body .form-actions>div,body.restaurant-workspace-body .page-body .toolbar>div,body.restaurant-workspace-body .page-body .page-actions>div{display:flex!important;align-items:center!important;gap:9px!important;flex-wrap:wrap!important}
+body.restaurant-workspace-body .page-body .row{--bs-gutter-x:1.25rem!important;--bs-gutter-y:1.25rem!important}
+body.restaurant-workspace-body .page-body .table-responsive{overflow-x:auto!important}
+body.restaurant-workspace-body .page-body a{color:#6844d6!important}
+body.restaurant-workspace-body .page-body a.btn-primary,body.restaurant-workspace-body .page-body a.btn-dark{color:#fff!important}
+body.restaurant-workspace-body .page-body .dashboard-action-primary,body.restaurant-workspace-body .page-body .primary-action,body.restaurant-workspace-body .page-body .btn-primary{background:linear-gradient(110deg,#ed842f,#c6631d)!important;color:#fff!important;border-color:#6b44d7!important}
+body.restaurant-workspace-body .page-body .dashboard-action-primary{box-shadow:0 8px 22px #6844d62c!important}
+body.restaurant-workspace-body .page-body .dashboard-action-primary:hover{box-shadow:0 12px 27px #6844d640!important}
+@media(max-width:900px){body.restaurant-workspace-body .page-body>.container-fluid{padding:20px 18px 32px!important}body.restaurant-workspace-body .page-body .card-body{padding:17px!important}}
+@media(max-width:680px){body.restaurant-workspace-body .page-body h1{font-size:29px!important}body.restaurant-workspace-body .page-body .form-actions,body.restaurant-workspace-body .page-body .toolbar,body.restaurant-workspace-body .page-body .page-actions{align-items:stretch!important}body.restaurant-workspace-body .page-body .form-actions>div,body.restaurant-workspace-body .page-body .toolbar>div,body.restaurant-workspace-body .page-body .page-actions>div{width:100%!important}body.restaurant-workspace-body .page-body .form-actions .btn,body.restaurant-workspace-body .page-body .toolbar .btn,body.restaurant-workspace-body .page-body .page-actions .btn{flex:1 1 auto!important}}
+@media(prefers-reduced-motion:reduce){body.restaurant-workspace-body *{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}

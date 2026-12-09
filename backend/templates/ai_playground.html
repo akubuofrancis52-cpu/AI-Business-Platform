@@ -1,11 +1,12 @@
-{% extends "base.html" %}
+{% extends "restaurant_base.html" %}
 {% block extra_css %}
+{{ super() }}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/ai_playground_whatsapp.css') }}">
 {% endblock %}
 
 {% block title %}AI Playground • {{ business.name }}{% endblock %}
-{% block content %}
-<div class="ai-page premium-ai-page">
+{% block workspace_content %}
+<div class="ai-page premium-ai-page serva-ai-workspace">
     <div class="ai-shell" id="aiShell" data-business-id="{{ business.id }}">
         <section class="ai-card glass-deep shadow-float ai-card-premium motion-page">
             <header class="ai-header">
@@ -13,13 +14,13 @@
                     <div class="ai-avatar-large">AI</div>
                     <div class="ai-title-wrap"><h1 class="ai-title">{{ business.name }} AI</h1><div class="ai-subtitle">Customer conversation simulator</div></div>
                 </div>
-                <div class="ai-header-right"><div class="ai-agent-badge"><span class="ai-agent-dot"></span><span>Agent Ready</span></div><div class="ai-status"><span class="ai-status-dot"></span>Online</div></div>
+                <div class="ai-header-right"><div class="ai-agent-badge"><span class="ai-agent-dot"></span><span>Playground</span></div><div class="ai-status"><span class="ai-status-dot"></span>Test session</div></div>
             </header>
 
             <div class="ai-content">
                 <div class="ai-intro glass tint-sky ai-intro-orbit"><div><span class="eyebrow-pill"><span class="eyebrow-dot sky"></span>Live AI playground</span><h2>Test the way your customers will talk to your business.</h2><p>Send realistic customer messages and watch your assistant use your business context, menu and conversation history.</p></div><div class="ai-intro-stat"><strong>AI</strong><span>Context aware</span></div></div>
 
-                <div class="quick-actions ai-quick-actions">
+                <div class="quick-actions ai-quick-actions d-flex flex-wrap gap-2">
                     <button type="button" class="quick-chip" onclick="sendQuickMessage('What do you recommend today?')">What do you recommend?</button>
                     <button type="button" class="quick-chip" onclick="sendQuickMessage('What is on the menu?')">Show the menu</button>
                     <button type="button" class="quick-chip" onclick="sendQuickMessage('I want to place an order.')">Place an order</button>
@@ -27,7 +28,7 @@
                     <button type="button" class="quick-chip" onclick="sendQuickMessage('Do you offer delivery?')">Delivery</button>
                 </div>
 
-                <div class="agent-actions" id="agentActions">
+                <div class="agent-actions d-flex flex-wrap gap-2" id="agentActions">
                     <button type="button" class="agent-action-btn" data-agent-action="open_dashboard">Dashboard</button>
                     <button type="button" class="agent-action-btn" data-agent-action="open_orders">Orders</button>
                     <button type="button" class="agent-action-btn" data-agent-action="open_customers">Customers</button>
@@ -36,7 +37,7 @@
                 </div>
 
                 <div class="chat-layout">
-                    <div class="chat-panel">
+                    <div class="chat-panel card">
                         <div class="messages" id="messages">
                             {% if conversations %}
                                 {% for chat in conversations %}
@@ -78,7 +79,7 @@
                                 <div class="composer-row"><textarea name="message" id="messageBox" class="form-control message-input premium-input" placeholder="Write a realistic customer message…" rows="2" required></textarea><button class="send-button btn-dark" id="sendButton" type="submit" aria-label="Send message"><span>↑</span></button></div>
                             </form>
                         </div>
-                        <div class="bottom-actions"><a href="/business/{{ business.id }}" class="btn-glass">← Dashboard</a><a href="/business/{{ business.id }}/ai-order" class="btn-dark">AI Order Demo →</a></div>
+                        <div class="bottom-actions d-flex flex-wrap gap-2"><a href="{{ url_for('business_dashboard', business_id=business.id) }}" class="btn btn-outline-secondary">← Dashboard</a><a href="{{ url_for('ai_order', business_id=business.id) }}" class="btn btn-primary">AI Order Creator →</a></div>
                     </div>
 
                     <aside class="side-card glass">
@@ -125,7 +126,7 @@ async function sendMessage(messageOverride=null){
 
     showTyping();
     setSending(true);
-    setAgentStatus("Agent Working");
+    setAgentStatus("Responding…");
 
     try{
         const response=await fetch("/api/agent/playground",{
@@ -166,7 +167,7 @@ async function sendMessage(messageOverride=null){
     }finally{
         hideTyping();
         setSending(false);
-        setAgentStatus("Agent Ready");
+        setAgentStatus("Playground");
         messageBox?.focus();
         scrollMessages();
     }
