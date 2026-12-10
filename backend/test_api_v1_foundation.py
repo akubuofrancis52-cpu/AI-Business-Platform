@@ -737,6 +737,27 @@ def test_api_v1_settings_and_integrations_are_auth_and_tenant_scoped():
     assert fresh.patch(f"/api/v1/businesses/{business_a_id}/settings", json={"tax_rate": 5}).status_code == 200
 
 
+def test_api_v1_invalid_settings_patch_does_not_create_missing_settings_row():
+    with app.app_context():
+        owner_id, _, business_id, _ = _create_two_owners_and_businesses()
+        db.session.delete(BusinessSettings.query.filter_by(business_id=business_id).one())
+        db.session.commit()
+
+    client = app.test_client()
+    with client.session_transaction() as current:
+        current["user_id"] = owner_id
+    invalid = client.patch(f"/api/v1/businesses/{business_id}/settings", json={"tax_rate": 999})
+    assert invalid.status_code == 400
+    with app.app_context():
+        assert BusinessSettings.query.filter_by(business_id=business_id).first() is None
+
+    valid = client.patch(f"/api/v1/businesses/{business_id}/settings", json={"tax_rate": 5})
+    assert valid.status_code == 200
+    with app.app_context():
+        settings = BusinessSettings.query.filter_by(business_id=business_id).one()
+        assert settings.tax_rate == 5
+
+
 def test_api_v1_analytics_paid_only_local_dates_and_bounded_period():
     from models.order import Order
     from models.order_item import OrderItem

@@ -165,6 +165,11 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 9. Test settings update atomicity with failed commit and currency migration cases; ensure no unexpected default-row creation when payload validation fails.
 10. Add API-level allergen writes only after dedicated audit-event, verification-source, and stale-assessment lifecycle tests.
 
+### Additional settings audit fix
+- Fixed a transaction side effect in settings PATCH: when a legacy business has no settings row, the API now uses an unsaved default object during validation and inserts it only after the payload passes all checks.
+- Added a regression proving invalid settings do not create a row and valid settings can create/update it.
+- API foundation suite after this fix: 25 passed. Full backend suite rerun is required before final checkpoint.
+
 ### Current validation
 - Full backend suite: **504 passed, 3 skipped** (`pytest -q --ignore=test_openrouter.py`).
 - Focused API, settings, order, menu, allergen, WhatsApp and PayDunya security regression group: **174 passed** before final minor audit cleanup; API foundation/allergen focused tests passed again after cleanup.
