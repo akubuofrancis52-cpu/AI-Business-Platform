@@ -142,13 +142,15 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 - Integration readiness status for Meta WhatsApp and PayDunya; no secrets returned, no provider credentials writable through API.
 - Bounded 7–365-day analytics; paid-only revenue, local-date grouping, order status, top items.
 - Read-only allergen catalogue/assessment/coverage endpoint; unknown or missing assessments remain incomplete.
-- OpenAPI 3.1 updated to 19 paths, 24 schemas and 114 component references; all internal component refs parse and resolve.
+- Owner-only AI playground adapter added under API v1; it calls the existing playground handler, uses the synthetic test customer, retains conversation history, and disables order mutations through the existing request-local ContextVar.
+- OpenAPI 3.1 updated to 20 paths, 24 schemas and all internal component references resolve.
 
 ### Explicitly not implemented / deferred
 - Allergen catalogue and assessment write APIs; existing owner UI/services remain authoritative.
 - Provider credential rotation/connect/disconnect flows and external connection validation; secrets remain deployment configuration.
 - Order creation/payment checkout API, refunds, reconciliation overrides or any API ability to mark Paid. PayDunya checkout/confirmation/IPN remains untouched and payment status read-only.
 - Customer creation/deletion, memory editing/forget APIs, conversation delete/close, agent prompt/provider tuning endpoints.
+- A live customer-facing agent endpoint is intentionally not exposed; the added v1 chat endpoint is the owner-only safe playground and disables order mutations.
 - Staff roles, assignment, multi-user authorization beyond current owner-only model.
 - Public webhook API or client tokens; current session cookie + CSRF pattern is for authenticated same-origin dashboard.
 - Automated live Meta/PayDunya smoke tests; current integration API reports configuration/readiness flags only.

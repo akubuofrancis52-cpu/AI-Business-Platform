@@ -6595,7 +6595,7 @@ def agent_chat():
     "/api/agent/playground",
     methods=["POST"]
 )
-def agent_playground_chat():
+def agent_playground_chat(business_id_override=None):
 
     if "user_id" not in session:
         return {
@@ -6611,13 +6611,16 @@ def agent_playground_chat():
             "error": "Invalid JSON request.",
         }, 400
 
-    try:
-        business_id = int(data.get("business_id"))
-    except (TypeError, ValueError):
-        return {
-            "success": False,
-            "error": "Invalid business_id.",
-        }, 400
+    if business_id_override is not None:
+        business_id = int(business_id_override)
+    else:
+        try:
+            business_id = int(data.get("business_id"))
+        except (TypeError, ValueError):
+            return {
+                "success": False,
+                "error": "Invalid business_id.",
+            }, 400
 
     message = str(data.get("message") or "").strip()
 

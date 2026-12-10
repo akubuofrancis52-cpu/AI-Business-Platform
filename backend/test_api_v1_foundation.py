@@ -805,6 +805,49 @@ def test_api_v1_analytics_is_authenticated_and_tenant_scoped():
     assert client.get(f"/api/v1/businesses/{business_b_id}/analytics").status_code == 404
 
 
+def test_api_v1_agent_playground_reuses_safe_existing_agent_and_persists_test_history(monkeypatch):
+    import app as app_module
+    from models.customer import Customer
+    from models.conversation import Conversation
+    from services.ai.execution_context import order_mutations_enabled
+
+    with app.app_context():
+        owner_id, _, business_id, foreign_business_id = _create_two_owners_and_businesses()
+
+    observed = {}
+    def fake_run_agent(*args, **kwargs):
+        observed["mutation_guard"] = order_mutations_enabled()
+        observed["business_id"] = args[0]
+        observed["history"] = args[4]
+        return {"type": "response", "message": "Mocked agent reply for API test."}
+    monkeypatch.setattr(app_module, "run_agent", fake_run_agent)
+
+    client = app.test_client()
+    assert client.post(f"/api/v1/businesses/{business_id}/agent/playground", json={"message": "Hello"}).status_code == 401
+    with client.session_transaction() as current:
+        current["user_id"] = owner_id
+    assert client.post(f"/api/v1/businesses/{foreign_business_id}/agent/playground", json={"message": "Hello"}).status_code == 404
+    assert client.post(f"/api/v1/businesses/{business_id}/agent/playground", json={"message": 123}).status_code == 400
+
+    csrf_headers = _csrf_headers(client)
+    response = client.post(
+        f"/api/v1/businesses/{business_id}/agent/playground",
+        json={"message": "Hello from API playground"},
+        headers=csrf_headers,
+    )
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["success"] is True
+    assert payload["order_actions_enabled"] is False
+    assert payload["message"] == "Mocked agent reply for API test."
+    assert observed["mutation_guard"] is False
+    assert observed["business_id"] == business_id
+    with app.app_context():
+        customer = Customer.query.filter_by(business_id=business_id, name="Botify Playground Test Customer").one()
+        saved = Conversation.query.filter_by(customer_id=customer.id, message="Hello from API playground").one()
+        assert saved.response == "Mocked agent reply for API test."
+
+
 def test_api_v1_allergen_read_reports_unknown_as_incomplete_and_is_tenant_scoped():
     from models.allergen import Allergen, MenuAllergenAssessment
 

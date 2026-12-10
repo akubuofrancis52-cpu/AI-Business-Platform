@@ -813,6 +813,31 @@ def reply_to_business_conversation(business_id, customer_id, conversation_id):
     return {"success": True, "queued": False, "delivery_status": "sent", "conversation": _serialize_conversation(conversation)}, 200
 
 
+@api_v1.post("/businesses/<int:business_id>/agent/playground")
+def business_agent_playground_api(business_id):
+    """Expose the existing safe AI playground under the versioned API.
+
+    The established playground disables order mutations in its request-local
+    ContextVar and persists only its synthetic test customer conversation.
+    """
+    user = _authenticated_user()
+    if user is None:
+        return {"success": False, "error": "Authentication required."}, 401
+    business = _business_owned_by_user(business_id, user.id)
+    if business is None:
+        return {"success": False, "error": "Business not found."}, 404
+    payload, error = _json_body()
+    if error:
+        return error
+    if set(payload) != {"message"} or not isinstance(payload.get("message"), str):
+        return {"success": False, "error": "Only a string message field is supported."}, 400
+    message = payload["message"].strip()
+    if not message or len(message) > 2000:
+        return {"success": False, "error": "Message must contain 1–2,000 characters."}, 400
+    import app as app_module
+    return app_module.agent_playground_chat(business_id_override=business.id)
+
+
 @api_v1.get("/businesses/<int:business_id>/allergens")
 def list_business_allergen_safety(business_id):
     """Read the tenant's active allergen catalogue, assessments and coverage."""

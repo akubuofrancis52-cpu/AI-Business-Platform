@@ -493,6 +493,29 @@ paths:
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '404': { $ref: '#/components/responses/ConversationNotFound' }
         '409': { description: Conversation no longer pending or original provider message unavailable }
+  /businesses/{business_id}/agent/playground:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    post:
+      operationId: chatWithBusinessAgentPlayground
+      summary: Run the existing agent in a safe owner-only playground
+      description: Reuses the legacy playground and its request-local order-mutation guard. This endpoint uses a synthetic test customer and does not create real customer orders or initiate payments. Requires session authentication and CSRF.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              additionalProperties: false
+              properties:
+                message: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200': { description: Agent playground response and persisted synthetic conversation }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+        '500': { description: Safe agent execution or persistence error }
   /businesses/{business_id}/allergens:
     parameters:
       - $ref: '#/components/parameters/BusinessId'
