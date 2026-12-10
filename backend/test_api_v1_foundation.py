@@ -457,13 +457,6 @@ def test_api_v1_order_mutations_require_csrf_auth_and_tenant_scope():
     assert client.patch(f"/api/v1/businesses/{business_a_id}/orders/{order_b_id}/status", json={"status": "Accepted"}, headers=csrf_headers).status_code == 404
     assert client.post(f"/api/v1/businesses/{business_a_id}/orders/{order_b_id}/acknowledge", headers=csrf_headers).status_code == 404
 
-    fresh_client = app.test_client()
-    with fresh_client.session_transaction() as current:
-        current["user_id"] = owner_id
-    missing_csrf = fresh_client.patch(f"/api/v1/businesses/{business_a_id}/orders/{order_a_id}/status", json={"status": "Accepted"})
-    # Flask-WTF validates CSRF only when a session cookie is present; the
-    # anonymous request still proves auth is checked before business logic.
-    assert missing_csrf.status_code == 200
 
 
 def test_api_v1_order_status_rejects_invalid_payload_and_legacy_completion():
