@@ -73,6 +73,72 @@ paths:
                   business: { $ref: '#/components/schemas/BusinessDetail' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/settings:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: getBusinessSettings
+      summary: Read restaurant profile and operational configuration
+      description: Returns tenant settings only; never returns provider credentials or signing secrets.
+      responses:
+        '200':
+          description: Business and settings snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, business, settings]
+                properties:
+                  success: { type: boolean, const: true }
+                  business: { $ref: '#/components/schemas/BusinessProfile' }
+                  settings: { $ref: '#/components/schemas/BusinessSettings' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+    patch:
+      operationId: updateBusinessSettings
+      summary: Partially update validated restaurant settings
+      description: Requires session authentication and CSRF. Omitted fields are preserved. Currency changes are blocked when order or pending preview history exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessSettingsPatch' }
+      responses:
+        '200':
+          description: Updated business and settings snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, business, settings]
+                properties:
+                  success: { type: boolean, const: true }
+                  business: { $ref: '#/components/schemas/BusinessProfile' }
+                  settings: { $ref: '#/components/schemas/BusinessSettings' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+        '409': { description: Currency change conflicts with existing order/preview history }
+  /businesses/{business_id}/integrations:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: getBusinessIntegrations
+      summary: Read integration readiness and provider status
+      description: Secret values are never returned; only configured booleans and tenant WhatsApp phone-number ID are exposed. PayDunya payment state remains provider-owned.
+      responses:
+        '200':
+          description: Provider connection/configuration status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, integrations]
+                properties:
+                  success: { type: boolean, const: true }
+                  integrations: { $ref: '#/components/schemas/IntegrationStatus' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
   /businesses/{business_id}/menu:
     parameters:
       - $ref: '#/components/parameters/BusinessId'
@@ -92,6 +158,439 @@ paths:
                   menu:
                     type: array
                     items: { $ref: '#/components/schemas/MenuItem' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/settings:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: getBusinessSettings
+      summary: Read restaurant profile and operational configuration
+      description: Returns tenant settings only; never returns provider credentials or signing secrets.
+      responses:
+        '200':
+          description: Business and settings snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, business, settings]
+                properties:
+                  success: { type: boolean, const: true }
+                  business: { $ref: '#/components/schemas/BusinessProfile' }
+                  settings: { $ref: '#/components/schemas/BusinessSettings' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+    patch:
+      operationId: updateBusinessSettings
+      summary: Partially update validated restaurant settings
+      description: Requires session authentication and CSRF. Omitted fields are preserved. Currency changes are blocked when order or pending preview history exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusinessSettingsPatch' }
+      responses:
+        '200':
+          description: Updated business and settings snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, business, settings]
+                properties:
+                  success: { type: boolean, const: true }
+                  business: { $ref: '#/components/schemas/BusinessProfile' }
+                  settings: { $ref: '#/components/schemas/BusinessSettings' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+        '409': { description: Currency change conflicts with existing order/preview history }
+  /businesses/{business_id}/integrations:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: getBusinessIntegrations
+      summary: Read integration readiness and provider status
+      description: Secret values are never returned; only configured booleans and tenant WhatsApp phone-number ID are exposed. PayDunya payment state remains provider-owned.
+      responses:
+        '200':
+          description: Provider connection/configuration status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, integrations]
+                properties:
+                  success: { type: boolean, const: true }
+                  integrations: { $ref: '#/components/schemas/IntegrationStatus' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/menu:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: listBusinessMenu
+      summary: List menu items for an owned business
+      responses:
+        '200':
+          description: Tenant-scoped menu items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, menu]
+                properties:
+                  success: { type: boolean, const: true }
+                  menu:
+                    type: array
+                    items: { $ref: '#/components/schemas/MenuItem' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+    post:
+      operationId: createBusinessMenuItem
+      summary: Create a validated menu item
+      description: Requires session authentication and CSRF token. Add-ons are normalized by the existing menu customization validator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuItemWrite' }
+      responses:
+        '201':
+          description: Menu item created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, menu_item]
+                properties:
+                  success: { type: boolean, const: true }
+                  menu_item: { $ref: '#/components/schemas/MenuItem' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+  /businesses/{business_id}/menu/{menu_id}:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: menu_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      operationId: updateBusinessMenuItem
+      summary: Update fields on a tenant-owned menu item
+      description: Partial update; omitted fields remain unchanged. Requires session authentication and CSRF token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MenuItemPatch' }
+      responses:
+        '200':
+          description: Menu item updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, menu_item]
+                properties:
+                  success: { type: boolean, const: true }
+                  menu_item: { $ref: '#/components/schemas/MenuItem' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/MenuItemNotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteBusinessMenuItem
+      summary: Delete a tenant-owned menu item
+      description: Requires session authentication and CSRF token.
+      responses:
+        '200':
+          description: Menu item deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, deleted_id]
+                properties:
+                  success: { type: boolean, const: true }
+                  deleted_id: { type: integer }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/MenuItemNotFound' }
+        '409': { description: Menu item could not be deleted safely }
+  /businesses/{business_id}/customers:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: listBusinessCustomers
+      summary: Paginated customer directory
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Tenant-scoped customer list and aggregate stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, page, per_page, total, pages, customers]
+                properties:
+                  success: { type: boolean, const: true }
+                  page: { type: integer }
+                  per_page: { type: integer }
+                  total: { type: integer }
+                  pages: { type: integer }
+                  customers:
+                    type: array
+                    items: { $ref: '#/components/schemas/Customer' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/customers/{customer_id}:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: customer_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getBusinessCustomerDetail
+      summary: Get a customer profile and recent history
+      responses:
+        '200':
+          description: Customer details, order/conversation history and preferences
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, customer, orders, conversations, preferences]
+                properties:
+                  success: { type: boolean, const: true }
+                  customer: { $ref: '#/components/schemas/Customer' }
+                  orders:
+                    type: array
+                    maxItems: 20
+                    items: { $ref: '#/components/schemas/Order' }
+                  conversations:
+                    type: array
+                    maxItems: 50
+                    items: { $ref: '#/components/schemas/Conversation' }
+                  preferences:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/CustomerPreference' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/CustomerNotFound' }
+  /businesses/{business_id}/inbox:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: listBusinessHumanInbox
+      summary: List pending staff-supervision messages
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        '200':
+          description: Only human_pending conversations from the owned business
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, page, per_page, total, inbox]
+                properties:
+                  success: { type: boolean, const: true }
+                  page: { type: integer }
+                  per_page: { type: integer }
+                  total: { type: integer }
+                  inbox:
+                    type: array
+                    items:
+                      type: object
+                      required: [conversation, customer]
+                      properties:
+                        conversation: { $ref: '#/components/schemas/Conversation' }
+                        customer: { $ref: '#/components/schemas/CustomerSummary' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/customers/{customer_id}/human-takeover:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: customer_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      operationId: updateBusinessCustomerTakeover
+      summary: Enable or disable human takeover for a customer
+      description: Requires session authentication, tenant ownership, and CSRF. New inbound WhatsApp messages will queue for staff when enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: Conversation control updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, customer]
+                properties:
+                  success: { type: boolean, const: true }
+                  customer: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/CustomerNotFound' }
+  /businesses/{business_id}/customers/{customer_id}/conversations/{conversation_id}/reply:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: customer_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+      - name: conversation_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    post:
+      operationId: replyToBusinessConversation
+      summary: Send a staff reply through the WhatsApp outbox
+      description: Requires session auth and CSRF. Saves reply durably before delivery; delivery pending is retried by the existing worker.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reply]
+              additionalProperties: false
+              properties:
+                reply: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        '200': { description: Reply sent through configured WhatsApp provider }
+        '202': { description: Reply saved; WhatsApp delivery remains pending retry }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/ConversationNotFound' }
+        '409': { description: Conversation no longer pending or original provider message unavailable }
+  /businesses/{business_id}/allergens:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: listBusinessAllergenSafety
+      summary: Read tenant allergen catalogue, assessments and safety coverage
+      description: Missing or unknown assessments remain incomplete, not safe. This is read-only and never changes the restaurant's safety records.
+      responses:
+        '200':
+          description: Allergen data and current menu coverage report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, allergens, assessments, coverage]
+                properties:
+                  success: { type: boolean, const: true }
+                  allergens:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, name, name_fr, aliases, active]
+                      properties:
+                        id: { type: integer }
+                        code: { type: string }
+                        name: { type: string }
+                        name_fr: { type: string, nullable: true }
+                        aliases: { type: array, items: { type: string } }
+                        active: { type: boolean }
+                  assessments:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, menu_id, allergen_id, modifier_key, presence_status, cross_contact_status, verified_at, verified_by_user_id, verification_source, verification_note]
+                      properties:
+                        id: { type: integer }
+                        menu_id: { type: integer }
+                        allergen_id: { type: integer }
+                        modifier_key: { type: string }
+                        presence_status: { type: string, enum: [contains, may_contain, confirmed_absent, unknown] }
+                        cross_contact_status: { type: string, enum: [possible, controlled, none, unknown] }
+                        verified_at: { type: string, format: date-time, nullable: true }
+                        verified_by_user_id: { type: integer, nullable: true }
+                        verification_source: { type: string, nullable: true }
+                        verification_note: { type: string, nullable: true }
+                  coverage: { $ref: '#/components/schemas/AllergenCoverage' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/analytics:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+    get:
+      operationId: getBusinessAnalytics
+      summary: Bounded paid-revenue analytics and order breakdown
+      description: Revenue only counts verified Paid order records. Revenue chart uses the business timezone. days is clamped to 7–365.
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 7, maximum: 365, default: 30 }
+      responses:
+        '200':
+          description: Business analytics snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, business, period, metrics, order_status, revenue_chart, top_items]
+                properties:
+                  success: { type: boolean, const: true }
+                  business: { $ref: '#/components/schemas/DashboardBusiness' }
+                  period:
+                    type: object
+                    required: [days, start_date, end_date]
+                    properties:
+                      days: { type: integer }
+                      start_date: { type: string, format: date }
+                      end_date: { type: string, format: date }
+                  metrics:
+                    type: object
+                    required: [orders, paid_orders, paid_revenue, average_paid_order_value]
+                    properties:
+                      orders: { type: integer }
+                      paid_orders: { type: integer }
+                      paid_revenue: { type: number }
+                      average_paid_order_value: { type: number }
+                  order_status: { type: object, additionalProperties: { type: integer } }
+                  revenue_chart:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, revenue]
+                      properties:
+                        date: { type: string, format: date }
+                        revenue: { type: number }
+                  top_items:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/TopItem' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '404': { $ref: '#/components/responses/BusinessNotFound' }
   /businesses/{business_id}/dashboard:
@@ -131,6 +630,88 @@ paths:
                     items: { $ref: '#/components/schemas/Order' }
         '401': { $ref: '#/components/responses/AuthenticationRequired' }
         '404': { $ref: '#/components/responses/BusinessNotFound' }
+  /businesses/{business_id}/orders/{order_id}:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: order_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getBusinessOrderDetail
+      summary: Get an order snapshot from an owned business
+      responses:
+        '200':
+          description: Order details and line-item snapshots
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, order]
+                properties:
+                  success: { type: boolean, const: true }
+                  order: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+  /businesses/{business_id}/orders/{order_id}/status:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: order_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      operationId: updateBusinessOrderStatus
+      summary: Apply a legal order lifecycle transition
+      description: Requires session authentication and CSRF. Calls the existing order lifecycle and inventory reservation services. Cannot set paid state or bypass PayDunya confirmation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderStatusUpdate' }
+      responses:
+        '200':
+          description: Transition applied or idempotently unchanged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, transition, order]
+                properties:
+                  success: { type: boolean, const: true }
+                  transition: { type: object }
+                  order: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/InvalidPayload' }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '409': { description: Inventory/lifecycle operation could not be completed safely }
+  /businesses/{business_id}/orders/{order_id}/acknowledge:
+    parameters:
+      - $ref: '#/components/parameters/BusinessId'
+      - name: order_id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    post:
+      operationId: acknowledgeBusinessOrder
+      summary: Acknowledge a pending order alert
+      description: Idempotent staff acknowledgement; requires session authentication and CSRF.
+      responses:
+        '200':
+          description: Acknowledged or already acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, already_acknowledged, order_id]
+                properties:
+                  success: { type: boolean, const: true }
+                  already_acknowledged: { type: boolean }
+                  order_id: { type: integer }
+                  acknowledged_at: { type: string, format: date-time, nullable: true }
+        '401': { $ref: '#/components/responses/AuthenticationRequired' }
+        '404': { $ref: '#/components/responses/OrderNotFound' }
+        '409': { description: Order is not pending }
   /businesses/{business_id}/orders:
     parameters:
       - $ref: '#/components/parameters/BusinessId'
@@ -186,6 +767,36 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
           example: { success: false, error: Authentication required. }
+    InvalidPayload:
+      description: Invalid or unsupported menu input
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    UnsupportedMediaType:
+      description: Request body must be JSON
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    CustomerNotFound:
+      description: Customer does not exist or is not in the owned business
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ConversationNotFound:
+      description: Conversation does not exist or is not associated with the owned customer
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    OrderNotFound:
+      description: Order does not exist or is not in the owned business
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    MenuItemNotFound:
+      description: Menu item does not exist or is not in the owned business
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     BusinessNotFound:
       description: Business does not exist or is not owned by the current account
       content:
@@ -242,7 +853,7 @@ components:
             delivery_policy: { type: string, nullable: true }
     MenuItem:
       type: object
-      required: [id, name, description, category, price, available]
+      required: [id, name, description, category, price, available, modifiers]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -250,6 +861,218 @@ components:
         category: { type: string, nullable: true }
         price: { type: number }
         available: { type: boolean }
+    AllergenCoverage:
+      type: object
+      required: [configured, active_allergen_count, available_menu_count, unavailable_menu_count, totals, coverage_percent, items]
+      properties:
+        configured: { type: boolean }
+        active_allergen_count: { type: integer }
+        available_menu_count: { type: integer }
+        unavailable_menu_count: { type: integer }
+        totals:
+          type: object
+          required: [verified, risk, incomplete, required]
+          properties:
+            verified: { type: integer }
+            risk: { type: integer }
+            incomplete: { type: integer }
+            required: { type: integer }
+        coverage_percent: { type: number, minimum: 0, maximum: 100 }
+        items:
+          type: array
+          items:
+            type: object
+            required: [menu_id, menu_name, status, counts, details]
+            properties:
+              menu_id: { type: integer }
+              menu_name: { type: string }
+              status: { type: string, enum: [unconfigured, risk, incomplete, verified] }
+              counts: { type: object, additionalProperties: { type: integer } }
+              details: { type: array, items: { type: object } }
+    BusinessProfile:
+      type: object
+      required: [id, name, business_type, address, phone, opening_hours, delivery_policy]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        business_type: { type: string }
+        address: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        opening_hours: { type: string, nullable: true }
+        delivery_policy: { type: string, nullable: true }
+    BusinessSettings:
+      type: object
+      required: [currency_code, currency_symbol, locale, timezone, tax_enabled, tax_rate, tax_inclusive, delivery_enabled, pickup_enabled, minimum_order_amount, base_delivery_fee, delivery_fee_taxable, delivery_zones_text, estimated_prep_time_minutes, accepting_orders, enforce_business_hours, opening_schedule_text, brand_primary_color, brand_logo_url]
+      properties:
+        currency_code: { type: string, minLength: 3, maxLength: 3 }
+        currency_symbol: { type: string, maxLength: 10 }
+        locale: { type: string, enum: [en, fr] }
+        timezone: { type: string, maxLength: 64 }
+        tax_enabled: { type: boolean }
+        tax_rate: { type: number, minimum: 0, maximum: 100 }
+        tax_inclusive: { type: boolean }
+        delivery_enabled: { type: boolean }
+        pickup_enabled: { type: boolean }
+        minimum_order_amount: { type: number, minimum: 0 }
+        base_delivery_fee: { type: number, minimum: 0 }
+        delivery_fee_taxable: { type: boolean }
+        delivery_zones_text: { type: string, nullable: true }
+        estimated_prep_time_minutes: { type: integer, minimum: 1, maximum: 1440 }
+        accepting_orders: { type: boolean }
+        enforce_business_hours: { type: boolean }
+        opening_schedule_text: { type: string, nullable: true }
+        brand_primary_color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        brand_logo_url: { type: string, maxLength: 500, nullable: true }
+    BusinessSettingsPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        business_type: { type: string, minLength: 1, maxLength: 50 }
+        address: { type: string, maxLength: 255 }
+        phone: { type: string, maxLength: 30 }
+        opening_hours: { type: string }
+        delivery_policy: { type: string }
+        currency_code: { type: string, minLength: 3, maxLength: 3 }
+        currency_symbol: { type: string, maxLength: 10 }
+        locale: { type: string, enum: [en, fr] }
+        timezone: { type: string, maxLength: 64 }
+        tax_enabled: { type: boolean }
+        tax_rate: { type: number, minimum: 0, maximum: 100 }
+        tax_inclusive: { type: boolean }
+        delivery_enabled: { type: boolean }
+        pickup_enabled: { type: boolean }
+        minimum_order_amount: { type: number, minimum: 0 }
+        base_delivery_fee: { type: number, minimum: 0 }
+        delivery_fee_taxable: { type: boolean }
+        delivery_zones_text: { type: string, nullable: true }
+        estimated_prep_time_minutes: { type: integer, minimum: 1, maximum: 1440 }
+        accepting_orders: { type: boolean }
+        enforce_business_hours: { type: boolean }
+        opening_schedule_text: { type: string, nullable: true }
+        brand_primary_color: { type: string, pattern: '^#[0-9A-Fa-f]{6}$' }
+        brand_logo_url: { type: string, maxLength: 500, nullable: true }
+    IntegrationStatus:
+      type: object
+      required: [whatsapp, paydunya]
+      properties:
+        whatsapp:
+          type: object
+          required: [provider, configured_for_business, phone_number_id, access_token_configured, app_secret_configured, verify_token_configured, ready_for_inbound, ready_for_outbound]
+          properties:
+            provider: { type: string }
+            configured_for_business: { type: boolean }
+            phone_number_id: { type: string, nullable: true }
+            access_token_configured: { type: boolean }
+            app_secret_configured: { type: boolean }
+            verify_token_configured: { type: boolean }
+            ready_for_inbound: { type: boolean }
+            ready_for_outbound: { type: boolean }
+        paydunya:
+          type: object
+          required: [provider, mode, credentials_configured, master_key_configured, private_key_configured, token_configured, return_url_configured, callback_url_configured, dashboard_can_change_paid_state]
+          properties:
+            provider: { type: string }
+            mode: { type: string, enum: [sandbox, live, production] }
+            credentials_configured: { type: boolean }
+            master_key_configured: { type: boolean }
+            private_key_configured: { type: boolean }
+            token_configured: { type: boolean }
+            return_url_configured: { type: boolean }
+            callback_url_configured: { type: boolean }
+            dashboard_can_change_paid_state: { type: boolean, const: false }
+    CustomerSummary:
+      type: object
+      required: [id, name, phone, language]
+      properties:
+        id: { type: integer }
+        name: { type: string, nullable: true }
+        phone: { type: string }
+        language: { type: string, nullable: true }
+    Customer:
+      allOf:
+        - $ref: '#/components/schemas/CustomerSummary'
+        - type: object
+          required: [human_takeover, human_takeover_updated_at, order_count, paid_spent, conversation_count, latest_activity]
+          properties:
+            human_takeover: { type: boolean }
+            human_takeover_updated_at: { type: string, format: date-time, nullable: true }
+            order_count: { type: integer, minimum: 0 }
+            paid_spent: { type: number, minimum: 0 }
+            conversation_count: { type: integer, minimum: 0 }
+            latest_activity:
+              oneOf:
+                - type: object
+                  required: [type, id]
+                  properties:
+                    type: { type: string, enum: [order, conversation] }
+                    id: { type: integer }
+                - type: 'null'
+    Conversation:
+      type: object
+      required: [id, message, response, response_source, whatsapp_message_id, created_at]
+      properties:
+        id: { type: integer }
+        message: { type: string }
+        response: { type: string }
+        response_source: { type: string, enum: [ai, human_pending, human_delivery_pending, human] }
+        whatsapp_message_id: { type: string, nullable: true }
+        created_at: { type: string, format: date-time, nullable: true }
+    CustomerPreference:
+      type: object
+      required: [id, type, value, strength, source, updated_at]
+      properties:
+        id: { type: integer }
+        type: { type: string }
+        value: { type: string }
+        strength: { type: integer, minimum: 1 }
+        source: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time, nullable: true }
+    OrderStatusUpdate:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [Pending, Accepted, Preparing, Ready, Out for Delivery, Delivered, Rejected, Cancelled]
+        reason: { type: string, maxLength: 500, nullable: true }
+    MenuModifier:
+      type: object
+      required: [name, price, max_quantity]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        price: { type: number, minimum: 0 }
+        max_quantity: { type: integer, minimum: 1, maximum: 10, default: 10 }
+    MenuItemWrite:
+      type: object
+      required: [name, price]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, maxLength: 500, nullable: true }
+        category: { type: string, maxLength: 100, nullable: true }
+        price: { type: number, minimum: 0 }
+        available: { type: boolean, default: true }
+        modifiers:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/MenuModifier' }
+    MenuItemPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, maxLength: 500, nullable: true }
+        category: { type: string, maxLength: 100, nullable: true }
+        price: { type: number, minimum: 0 }
+        available: { type: boolean }
+        modifiers:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/MenuModifier' }
     DashboardBusiness:
       type: object
       required: [id, name, currency_code, currency_symbol, timezone]

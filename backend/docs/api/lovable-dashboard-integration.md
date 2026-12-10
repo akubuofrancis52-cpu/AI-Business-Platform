@@ -56,3 +56,48 @@ See `openapi-v1.yaml` for response schemas, nullable fields, and endpoint detail
 5. No secrets or internal prompts appear in API responses or frontend bundles.
 6. Loading/empty/error states and mobile layout reviewed.
 7. Full backend test suite and browser smoke tests pass before production.
+
+## Menu management API (implemented)
+- `POST /businesses/{business_id}/menu` creates a menu item; requires JSON, session authentication, tenant ownership, and CSRF header (`X-CSRFToken` or `X-CSRF-Token`). Returns `201` and `{ success, menu_item }`.
+- `PATCH /businesses/{business_id}/menu/{menu_id}` updates only supplied fields; omitted fields remain unchanged. Returns `200` and `{ success, menu_item }`.
+- `DELETE /businesses/{business_id}/menu/{menu_id}` removes an owned menu item. Returns `200` and `{ success, deleted_id }`.
+- Supported input fields: `name` (1–150 chars), `description` (up to 500 chars or null), `category` (up to 100 chars or null), `price` (finite non-negative number), `available` (boolean), and `modifiers` (array or JSON string normalized by the existing menu customization service; max 20 add-ons, unique names, validated price and max quantity).
+- Unknown fields, non-object JSON, invalid content type, invalid types, bad prices, and invalid add-on configuration are rejected before commit.
+- The API never accepts `business_id` inside the item body. The tenant comes from the owned route business, and child item reads/updates/deletes are scoped by both menu ID and business ID.
+- Menu responses now include normalized configured add-ons as `modifiers`; order snapshots continue to store selected add-ons and special instructions independently.
+- If add-on configuration changes, allergen assessments for removed add-ons are discarded within the same database transaction; base-dish assessments are retained. Inventory recipe rows and allergen base assessments remain attached to the menu item through existing model relationships.
+
+## Order detail and operations API (implemented)
+- `GET /businesses/{business_id}/orders/{order_id}` returns the order and stored line-item snapshots. Both business and order are tenant-scoped.
+- `PATCH /businesses/{business_id}/orders/{order_id}/status` accepts `{ status, reason? }` and calls the existing `services.order_lifecycle.transition_order` service. It validates legal transitions, applies inventory consume/release behavior for Delivered/Rejected/Cancelled, persists lifecycle timestamps/reasons, and attempts existing fulfilled-order preference learning after Delivered/legacy Completed.
+- New operational orders must transition to `Delivered`; `Completed` remains a legacy terminal status and is rejected for new transitions.
+- `POST /businesses/{business_id}/orders/{order_id}/acknowledge` preserves Live Order Desk semantics: only Pending orders, records staff and timestamp, and is idempotent when repeated.
+- All mutations require session auth, tenant/resource checks, and CSRF. Invalid transition/payload returns 400; missing or foreign order returns safe 404; non-pending acknowledgement returns 409; inventory failure returns 409. Order APIs cannot accept payment status or paid flags.
+- Payment status is read-only in these endpoints. Do not treat Delivered/Completed as paid; only verified PayDunya confirmation/IPN updates paid state.
+
+## Customer CRM, inbox and staff supervision API (implemented)
+- `GET /businesses/{business_id}/customers` returns a paginated tenant-scoped CRM list; supports bounded `search`, `page`, and `per_page` and provides order count, paid spend, conversation count, takeover flag, and latest activity ID.
+- `GET /businesses/{business_id}/customers/{customer_id}` returns customer profile, up to 20 recent order snapshots, up to 50 recent conversations, and up to 100 tenant-scoped preference records. Customer memory is data, not an instruction; the endpoint is read-only.
+- `GET /businesses/{business_id}/inbox` returns only `human_pending` conversations joined to customers belonging to the owned business; paginated and excludes AI-resolved/staff-replied rows.
+- `PATCH /businesses/{business_id}/customers/{customer_id}/human-takeover` accepts `{ enabled: boolean }`, updates the existing takeover flag and staff audit metadata, and retains the WhatsApp webhook's current routing behavior.
+- `POST /businesses/{business_id}/customers/{customer_id}/conversations/{conversation_id}/reply` accepts `{ reply }` up to 4,000 characters. It checks the owned business, customer, conversation, pending source, original WhatsApp message ID, and outbox record, then persists the exact reply and lease/outbox state before attempting configured WhatsApp delivery. It reuses `hold_message_lease` and `deliver_whatsapp_response`; it never claims sent until the existing delivery path finalizes.
+- All endpoints require Serva session auth and tenant scoping. All mutations require CSRF. No endpoint accepts customer/business IDs in request bodies as authority.
+- Preference values are returned only from records matching both customer and business; no new memory learning or delete behavior is introduced through the dashboard API.
+
+## Restaurant settings and integrations API (implemented)
+- `GET /businesses/{business_id}/settings` reads the existing Business and BusinessSettings records. Returns currency, locale, timezone, tax, delivery/pickup, order acceptance/hours, delivery zones, preparation estimate and branding; no provider credential values.
+- `PATCH /businesses/{business_id}/settings` performs a partial update and preserves omitted values. Reuses `can_change_business_currency`, delivery-zone parser, opening-schedule parser, IANA timezone validation, and the existing settings constraints: XOF/XAF whole amounts, maximum two decimals for other currencies, tax 0–100%, prep 1–1440 minutes, at least one fulfilment method enabled, valid color and bounded logo URL.
+- It rejects unknown fields, malformed types, invalid zones/schedules, invalid timezone/color, bad amount/tax, and currency changes after orders or pending previews. API writes do not accept environment secrets, WhatsApp access tokens, Meta app secret, PayDunya keys, or paid-state fields.
+- `GET /businesses/{business_id}/integrations` reports Meta WhatsApp and PayDunya configured/readiness booleans and the tenant WhatsApp phone-number ID. It never returns secret contents. It does not enable/change provider credentials or pretend external connection checks are live.
+- PayDunya `mode` is visible, but payment creation, confirmation, IPN and paid-state reconciliation remain in existing server code; the dashboard cannot mark orders paid or override PayDunya status.
+
+## Analytics API (implemented)
+- `GET /businesses/{business_id}/analytics?days=30` exposes bounded period analytics, with `days` clamped to 7–365.
+- Period order count includes all orders in the period; revenue, paid count, average paid order value, and top-item revenue use only records with `payment_status` Paid.
+- Chart buckets are grouped after converting stored order timestamps to the business's configured IANA timezone. Response includes exact ISO local dates rather than ambiguous weekday labels.
+- Queries remain tenant-filtered and bounded to the requested date range; item ranking is limited to ten rows.
+
+## Allergen safety API (implemented, read-only)
+- `GET /businesses/{business_id}/allergens` returns the restaurant's allergen catalogue, normalized assessments for base dishes/add-ons, and the existing safety coverage report.
+- It reuses `build_allergen_coverage_report`; missing, unknown or unverified assessments remain incomplete, and confirmed allergen presence or cross-contact remains a risk. Coverage does not mark unknown foods as allergen-free.
+- This endpoint is read-only. Creating/updating allergen catalogue entries and verified assessments remains on the existing owner-only UI/service path for now; no new safety-write API is introduced without more test/audit work.

@@ -86,3 +86,45 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 - No mock payment success/failure.
 - No wildcard CORS.
 - No destructive migration or existing HTML route replacement in the initial API foundation.
+
+## Progress update — menu management API
+- Completed: tenant-scoped menu create (`POST`), partial update (`PATCH`), delete (`DELETE`), shared menu item serializer with configured add-ons, payload validation, safe commit/rollback handling, and OpenAPI/integration contract updates.
+- Mutations use Serva session auth and Flask-WTF CSRF protection. Test clients must first obtain a CSRF token from the existing login page and send it in `X-CSRFToken`.
+- Tests cover valid CRUD, partial updates, add-on normalization, authentication, cross-tenant isolation, unknown fields, content type/body type, invalid prices/types/add-ons, and rollback/no mutation on invalid update.
+- Existing menu, inventory, allergen, and ordering logic is preserved; API does not duplicate order/payment/inventory business rules.
+- Next: order detail and status transition API using the existing order lifecycle route/service; inspect its state machine and staff acknowledgement rules before implementation.
+
+## Progress update — order read/operations API
+- Completed: tenant-scoped order detail, legal lifecycle status mutation, and idempotent pending-order acknowledgement endpoints.
+- Status updates call the existing `transition_order` service and therefore retain lifecycle validation and inventory consume/release behavior. Fulfillment learning remains best-effort after terminal delivery.
+- No API input can mutate `payment_status`, `is_paid`, PayDunya token, or transaction ID. Payment is still handled by real PayDunya flow/IPN.
+- Added regression coverage for order detail, pending acknowledgement idempotency, accepted transition, invalid transition/legacy Completed, auth, tenant isolation, CSRF enforcement, and invalid payloads.
+- Next phase: customer CRM and conversation/inbox reads; audit Customer/Conversation models and existing takeover/reply semantics before adding endpoints.
+
+## Progress update — customer CRM, inbox and supervision
+- Completed: paginated customer list, customer detail with bounded orders/conversations/preferences, pending human inbox, customer takeover mutation, and staff reply adapter to the existing WhatsApp durable outbox.
+- Tenant joins are explicit: Customer.business_id checked; Conversation.customer_id checked against that customer; inbox filters through Customer.business_id; preferences filter both customer_id and business_id.
+- Human reply checks `human_pending` state and original WhatsAppMessage status, commits durable delivery-pending state before invoking the current outbox worker, and retains automatic retry behavior if provider delivery fails.
+- No fake WhatsApp delivery result or payment behavior introduced.
+- Added tests for CRM stats/detail and tenant separation, takeover type/auth/CSRF/ownership, inbox pending filtering, outbox reply success and invalid/foreign references.
+- Next phase: settings and integrations API read/update. Audit BusinessSettings, WhatsApp provider configuration, PayDunya credential/config handling, secret masking, and current validation before exposing anything writable.
+
+## Progress update — settings and integration readiness
+- Completed: tenant-owned settings read and validated partial update; provider integration readiness/status endpoint with secret masking.
+- Settings API preserves omitted fields and reuses current currency-change protection, delivery-zone/opening-hours parsers, timezone validation, and established tax/fulfilment/currency constraints.
+- Integration API reports configured flags and the tenant Meta phone-number ID only; no token/key values or external connection claims. No credential update endpoint exposed because secrets are deployment environment config, not tenant-editable dashboard fields.
+- PayDunya status remains provider-controlled; payment is not configurable as a frontend mutation and paid state remains verified provider confirmation/IPN only.
+- Added tests for partial preservation, secret masking, invalid values, currency history lock, auth, tenant isolation, and provider readiness metadata.
+- Next phase: analytics and operational report endpoints. Audit available source tables, paid-only rules, date/timezone semantics and query costs before exposing chart/report aggregates.
+
+## Progress update — analytics/reporting
+- Completed: bounded `GET /businesses/{business_id}/analytics?days=N` with date range, order count/status, paid-only revenue, paid order count, average paid order value, local-date revenue chart and top ten paid items.
+- Requested period clamps to 7–365 days; chart timestamps convert from stored UTC to business timezone before local date grouping.
+- Tests verify unpaid revenue excluded, local midnight/date placement, old orders outside range, max-range clamp, auth and tenant isolation.
+- Next phase: API contract audit, remaining endpoint review and test hardening. No direct provider credential management or payment mutation is planned for dashboard API.
+
+## Progress update — allergen safety visibility
+- Completed: tenant-scoped read-only allergen catalogue, base/add-on assessments, and safety coverage report endpoint.
+- Reuses the authoritative `build_allergen_coverage_report` and modifier normalization. Unknown/missing assessment state remains incomplete; risk classifications are unchanged.
+- Added tests for tenant scope, authentication, and missing/unknown data reporting as incomplete rather than safe.
+- Allergen write APIs remain intentionally deferred pending a separate review of audit events, verification metadata and service transaction rules.
