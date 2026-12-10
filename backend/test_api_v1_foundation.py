@@ -711,7 +711,11 @@ def test_api_v1_integrations_report_config_status_without_credentials(monkeypatc
     assert response.status_code == 200
     payload = response.get_json()["integrations"]
     assert payload["whatsapp"]["ready_for_outbound"] is True
+    assert payload["whatsapp"]["ready_for_inbound"] is True
     assert payload["whatsapp"]["phone_number_id"] == "tenant-meta-number-987"
+    monkeypatch.setattr(app_module, "WHATSAPP_VERIFY_TOKEN", "")
+    incomplete = client.get(f"/api/v1/businesses/{business_id}/integrations").get_json()["integrations"]
+    assert incomplete["whatsapp"]["ready_for_inbound"] is False
     assert payload["paydunya"]["credentials_configured"] is True
     assert payload["paydunya"]["dashboard_can_change_paid_state"] is False
     for secret in ("secret-whatsapp-token", "secret-app-signing-key", "secret-verify-token", "secret-master", "secret-private", "secret-pay-token"):

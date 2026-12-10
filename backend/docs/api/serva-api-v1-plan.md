@@ -167,6 +167,10 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 9. Test settings update atomicity with failed commit and currency migration cases; ensure no unexpected default-row creation when payload validation fails.
 10. Add API-level allergen writes only after dedicated audit-event, verification-source, and stale-assessment lifecycle tests.
 
+### Integration readiness audit fix
+- Corrected WhatsApp inbound readiness to require tenant phone-number ID, Meta app signing secret, and webhook verify token. The prior boolean omitted the verify token even though the live webhook verification handler requires it, so it could report an incomplete setup as ready.
+- Added a regression proving inbound readiness falls to false when the verify token is absent.
+
 ### Additional settings audit fix
 - Fixed a transaction side effect in settings PATCH: when a legacy business has no settings row, the API now uses an unsaved default object during validation and inserts it only after the payload passes all checks.
 - Added a regression proving invalid settings do not create a row and valid settings can create/update it.

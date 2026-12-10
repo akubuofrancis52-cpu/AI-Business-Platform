@@ -299,7 +299,11 @@ def get_business_integrations_api(business_id):
                 "access_token_configured": bool(app_module.WHATSAPP_TOKEN),
                 "app_secret_configured": bool(app_module.WHATSAPP_APP_SECRET),
                 "verify_token_configured": bool(app_module.WHATSAPP_VERIFY_TOKEN),
-                "ready_for_inbound": bool(whatsapp_phone_id and app_module.WHATSAPP_APP_SECRET),
+                "ready_for_inbound": bool(
+                    whatsapp_phone_id
+                    and app_module.WHATSAPP_APP_SECRET
+                    and app_module.WHATSAPP_VERIFY_TOKEN
+                ),
                 "ready_for_outbound": bool(whatsapp_phone_id and app_module.WHATSAPP_TOKEN),
             },
             "paydunya": {
