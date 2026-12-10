@@ -206,6 +206,46 @@ def test_api_v1_business_detail_and_menu_are_tenant_scoped():
     assert forbidden_menu.status_code == 404
 
 
+def test_api_v1_revenue_chart_groups_orders_by_business_local_date():
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    from models.order import Order
+
+    with app.app_context():
+        owner_id, _, business_id, _ = _create_two_owners_and_businesses()
+        settings = BusinessSettings.query.filter_by(business_id=business_id).first()
+        settings.timezone = "Africa/Porto-Novo"
+        business_tz = ZoneInfo(settings.timezone)
+        local_today = datetime.now(timezone.utc).astimezone(business_tz).date()
+
+        # 00:30 local is on the previous UTC calendar day in Porto-Novo.
+        local_early_order = datetime.combine(
+            local_today, datetime.min.time(), tzinfo=business_tz
+        ) + timedelta(minutes=30)
+        utc_early_order = local_early_order.astimezone(timezone.utc).replace(tzinfo=None)
+        order = Order(
+            business_id=business_id,
+            customer_name="Local-date chart customer",
+            customer_phone="003",
+            total_price=4200,
+            status="Delivered",
+            payment_status="Paid",
+            created_at=utc_early_order,
+        )
+        db.session.add(order)
+        db.session.commit()
+
+    client = app.test_client()
+    with client.session_transaction() as current:
+        current["user_id"] = owner_id
+
+    response = client.get(f"/api/v1/businesses/{business_id}/dashboard")
+    assert response.status_code == 200
+    chart = response.get_json()["revenue_chart"]
+    today_row = next(row for row in chart if row["full_date"] == local_today.strftime("%d %b"))
+    assert today_row["revenue"] == 4200
+
+
 def test_api_v1_expired_or_deleted_user_session_fails_closed():
     client = app.test_client()
     with client.session_transaction() as current:

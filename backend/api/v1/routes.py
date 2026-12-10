@@ -256,14 +256,34 @@ def get_dashboard_summary(business_id):
         Order.id.desc()
     ).limit(8).all()
 
+    # Order.created_at is stored as a naive UTC datetime by the current model.
+    # Convert each timestamp into the restaurant's configured timezone before
+    # grouping by local calendar date; SQL DATE(created_at) would group UTC days
+    # and misattribute orders around local midnight for non-UTC tenants.
     chart_start = today - timedelta(days=6)
-    chart_start_utc = datetime.combine(chart_start, datetime.min.time())
+    chart_start_local = datetime.combine(chart_start, datetime.min.time(), tzinfo=business_tz)
+    chart_start_utc = chart_start_local.astimezone(timezone.utc).replace(tzinfo=None)
     revenue_rows = db.session.query(
-        func.date(Order.created_at), func.coalesce(func.sum(Order.total_price), 0)
+        Order.created_at, Order.total_price
     ).filter(
-        Order.business_id == business.id, paid_filter, Order.created_at >= chart_start_utc
-    ).group_by(func.date(Order.created_at)).all()
-    revenue_by_date = {row_date: float(amount or 0) for row_date, amount in revenue_rows}
+        Order.business_id == business.id,
+        paid_filter,
+        Order.created_at >= chart_start_utc,
+        Order.created_at < next_day_start_utc,
+    ).all()
+    revenue_by_date = {}
+    for created_at, amount in revenue_rows:
+        if created_at is None:
+            continue
+        # Normalize both naive (legacy DB) and aware (driver/model variation)
+        # timestamps consistently to UTC before converting to tenant time.
+        created_at_utc = (
+            created_at.replace(tzinfo=timezone.utc)
+            if created_at.tzinfo is None
+            else created_at.astimezone(timezone.utc)
+        )
+        local_order_date = created_at_utc.astimezone(business_tz).date()
+        revenue_by_date[local_order_date] = revenue_by_date.get(local_order_date, 0.0) + float(amount or 0)
     revenue_chart = [
         {
             "date": (today - timedelta(days=days_ago)).strftime("%a"),
