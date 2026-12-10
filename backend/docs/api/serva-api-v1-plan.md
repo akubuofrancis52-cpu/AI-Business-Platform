@@ -160,12 +160,17 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 2. Run endpoint security review with a full tenant matrix and confirm all mutations fail without valid session + CSRF.
 3. Validate API response shapes with generated TypeScript types/OpenAPI tooling; add schema response checks to CI.
 4. Load/performance test pagination and analytics on a large tenant; add indexes if measured query plans require them.
-5. Add rate limits and request/body-size limits for staff replies and settings/menu writes.
+5. Load/performance test the newly added endpoint rate limits and 64 KiB API write body cap in staging; confirm retry-after behavior and operational tuning.
 6. Confirm staff reply outbox concurrency and duplicate-submit behavior under simultaneous browser requests; current API relies on the existing message lease/state guard.
 7. Review whether order/customer identifiers and phone/address fields need finer permissions or redaction in staff roles when roles are implemented.
 8. Decide and implement API versioning/deprecation policy, structured request IDs/logging, and consistent 400/404/409/500 response contract.
 9. Test settings update atomicity with failed commit and currency migration cases; ensure no unexpected default-row creation when payload validation fails.
 10. Add API-level allergen writes only after dedicated audit-event, verification-source, and stale-assessment lifecycle tests.
+
+### API write protection audit fix
+- Added shared database/Redis-backed endpoint + client-IP rate limits for menu, settings, order lifecycle/acknowledgement, customer takeover, staff replies, and AI playground mutations. Production uses the existing fail-closed rate limiter; test environment disables it as configured.
+- Central JSON request parsing now rejects API write bodies over 64 KiB before parsing. Added regression for oversized menu-write payloads.
+- API foundation suite after protection changes: 27 passed; full backend suite: **507 passed, 3 skipped**.
 
 ### Integration readiness audit fix
 - Corrected WhatsApp inbound readiness to require tenant phone-number ID, Meta app signing secret, and webhook verify token. The prior boolean omitted the verify token even though the live webhook verification handler requires it, so it could report an incomplete setup as ready.

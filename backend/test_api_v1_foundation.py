@@ -312,6 +312,21 @@ def test_api_v1_menu_create_update_delete_and_modifiers_are_validated():
     assert client.patch(f"/api/v1/businesses/{business_id}/menu/{menu_id}", json={"name": "Gone"}, headers=csrf_headers).status_code == 404
 
 
+def test_api_v1_json_write_rejects_oversized_body_before_parsing():
+    with app.app_context():
+        owner_id, _, business_id, _ = _create_two_owners_and_businesses()
+    client = app.test_client()
+    with client.session_transaction() as current:
+        current["user_id"] = owner_id
+    response = client.post(
+        f"/api/v1/businesses/{business_id}/menu",
+        data='{"name":"' + ('x' * (65 * 1024)) + '","price":100}',
+        content_type="application/json",
+    )
+    assert response.status_code == 413
+    assert "64 KiB" in response.get_json()["error"]
+
+
 def test_api_v1_menu_mutations_require_auth_and_hide_cross_tenant_resources():
     with app.app_context():
         owner_a_id, _, business_a_id, business_b_id = _create_two_owners_and_businesses()

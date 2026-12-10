@@ -343,6 +343,21 @@ def assign_request_id():
     g.request_started_at = time.perf_counter()
 
 
+API_V1_RATE_LIMITS = {
+    # Authenticated dashboard writes are separately bounded from public auth
+    # routes; these limits are endpoint + client-IP scoped and DB/Redis shared.
+    "api_v1.business_agent_playground_api": (20, 60),
+    "api_v1.reply_to_business_conversation": (20, 60),
+    "api_v1.update_business_settings_api": (60, 60),
+    "api_v1.create_business_menu_item": (60, 60),
+    "api_v1.update_business_menu_item": (60, 60),
+    "api_v1.delete_business_menu_item": (30, 60),
+    "api_v1.update_business_order_status": (60, 60),
+    "api_v1.acknowledge_business_order": (60, 60),
+    "api_v1.update_business_customer_takeover": (60, 60),
+}
+
+
 PUBLIC_RATE_LIMITS = {
     # The login handler also has its own stricter email+IP failure bucket.
     "login": (30, 900),
@@ -361,7 +376,7 @@ PUBLIC_RATE_LIMITS = {
 def enforce_public_rate_limits():
     if not app.config.get("RATE_LIMITS_ENABLED", True):
         return None
-    rule = PUBLIC_RATE_LIMITS.get(request.endpoint)
+    rule = PUBLIC_RATE_LIMITS.get(request.endpoint) or API_V1_RATE_LIMITS.get(request.endpoint)
     if rule is None:
         return None
     remote_addr = request.remote_addr or ""

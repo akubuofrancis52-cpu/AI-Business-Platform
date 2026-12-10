@@ -65,7 +65,9 @@ def _serialize_menu_item(item):
 
 
 def _json_body():
-    """Require a JSON object for API writes; reject arrays/scalars."""
+    """Require bounded JSON object bodies for API writes; reject arrays/scalars."""
+    if request.content_length is not None and request.content_length > 64 * 1024:
+        return None, ({"success": False, "error": "JSON request body exceeds the 64 KiB limit."}, 413)
     if not request.is_json:
         return None, ({"success": False, "error": "Content-Type must be application/json."}, 415)
     payload = request.get_json(silent=True)
