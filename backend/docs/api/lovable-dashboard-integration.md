@@ -7,7 +7,7 @@
 - Keep legacy Flask HTML routes, Meta WhatsApp webhook, existing AI ordering flow, and PayDunya callbacks operational during gradual migration.
 - Tenant data must be selected from the authenticated account's returned business list and checked by Flask on every request. A business ID in the browser is not authorization.
 
-## Current read-only endpoints
+## Current API endpoint groups (reads and supported mutations)
 | Method | Endpoint | Response envelope |
 |---|---|---|
 | GET | `/me` | `{ success, user }` |
@@ -20,6 +20,16 @@
 Orders supports `page` (minimum 1), `per_page` (1–100, default 25), and exact `status` filtering. The dashboard returns a seven-day chart in the restaurant's configured timezone. Revenue counts only records whose payment status is Paid; never infer paid status from order status or frontend action.
 
 See `openapi-v1.yaml` for response schemas, nullable fields, and endpoint details.
+
+Implemented write operations:
+- Menu create/update/delete (`POST`, `PATCH`, `DELETE`) with existing add-on validation and stale add-on allergen assessment cleanup/audit.
+- Order status transitions and pending alert acknowledgement using existing lifecycle/inventory behavior.
+- Customer takeover and staff reply through the existing durable WhatsApp outbox/lease path.
+- Validated partial restaurant settings updates.
+- Owner-only agent playground at `POST /businesses/{business_id}/agent/playground`; it reuses the legacy playground and disables all guarded order mutations for that request. It is not a live customer ordering or payment endpoint.
+
+All API JSON write bodies are limited to 64 KiB. Authenticated mutation endpoints use the existing shared database/Redis rate limiter with per-endpoint limits. CSRF remains enabled.
+
 
 ## Browser authentication
 - API uses the existing Flask signed session cookie; this is not bearer-token auth.
