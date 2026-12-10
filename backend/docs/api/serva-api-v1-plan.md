@@ -128,3 +128,45 @@ Decide and implement auth deliberately. If retaining session cookies, use exact 
 - Reuses the authoritative `build_allergen_coverage_report` and modifier normalization. Unknown/missing assessment state remains incomplete; risk classifications are unchanged.
 - Added tests for tenant scope, authentication, and missing/unknown data reporting as incomplete rather than safe.
 - Allergen write APIs remain intentionally deferred pending a separate review of audit events, verification metadata and service transaction rules.
+
+
+## API v1 phase audit — implementation inventory (2026-12-10)
+
+### Implemented and tested in this phase
+- Authenticated profile and owned-business listing/detail.
+- Tenant-scoped menu list/create/partial-update/delete; validated finite prices, descriptions/categories, availability and configured add-ons; update removes stale add-on allergen assessments with audit records.
+- Order list/detail, legal status transitions through `services.order_lifecycle`, idempotent pending-order acknowledgement.
+- Customer list/detail, paid-spend/order/conversation aggregates, bounded order/conversation/preference history.
+- Human pending inbox, takeover toggle, staff reply queued through existing WhatsApp durable outbox/lease delivery path.
+- Tenant business settings read/partial update with currency history guard, delivery-zone/opening-hours validation, timezone/tax/fulfilment/color/logo constraints.
+- Integration readiness status for Meta WhatsApp and PayDunya; no secrets returned, no provider credentials writable through API.
+- Bounded 7–365-day analytics; paid-only revenue, local-date grouping, order status, top items.
+- Read-only allergen catalogue/assessment/coverage endpoint; unknown or missing assessments remain incomplete.
+- OpenAPI 3.1 updated to 19 paths, 24 schemas and 114 component references; all internal component refs parse and resolve.
+
+### Explicitly not implemented / deferred
+- Allergen catalogue and assessment write APIs; existing owner UI/services remain authoritative.
+- Provider credential rotation/connect/disconnect flows and external connection validation; secrets remain deployment configuration.
+- Order creation/payment checkout API, refunds, reconciliation overrides or any API ability to mark Paid. PayDunya checkout/confirmation/IPN remains untouched and payment status read-only.
+- Customer creation/deletion, memory editing/forget APIs, conversation delete/close, agent prompt/provider tuning endpoints.
+- Staff roles, assignment, multi-user authorization beyond current owner-only model.
+- Public webhook API or client tokens; current session cookie + CSRF pattern is for authenticated same-origin dashboard.
+- Automated live Meta/PayDunya smoke tests; current integration API reports configuration/readiness flags only.
+
+### Release gates still required before dashboard production launch
+1. Run browser/React integration against staging HTTPS and verify session bootstrap, CSRF header, cookie SameSite/Secure behavior, CORS only if cross-origin.
+2. Run endpoint security review with a full tenant matrix and confirm all mutations fail without valid session + CSRF.
+3. Validate API response shapes with generated TypeScript types/OpenAPI tooling; add schema response checks to CI.
+4. Load/performance test pagination and analytics on a large tenant; add indexes if measured query plans require them.
+5. Add rate limits and request/body-size limits for staff replies and settings/menu writes.
+6. Confirm staff reply outbox concurrency and duplicate-submit behavior under simultaneous browser requests; current API relies on the existing message lease/state guard.
+7. Review whether order/customer identifiers and phone/address fields need finer permissions or redaction in staff roles when roles are implemented.
+8. Decide and implement API versioning/deprecation policy, structured request IDs/logging, and consistent 400/404/409/500 response contract.
+9. Test settings update atomicity with failed commit and currency migration cases; ensure no unexpected default-row creation when payload validation fails.
+10. Add API-level allergen writes only after dedicated audit-event, verification-source, and stale-assessment lifecycle tests.
+
+### Current validation
+- Full backend suite: **504 passed, 3 skipped** (`pytest -q --ignore=test_openrouter.py`).
+- Focused API, settings, order, menu, allergen, WhatsApp and PayDunya security regression group: **174 passed** before final minor audit cleanup; API foundation/allergen focused tests passed again after cleanup.
+- Python compile, `git diff --check`, OpenAPI YAML parse and component reference validation all passed.
+- Tests use configured safe test setup; no live production order/payment/tenant records were modified.

@@ -467,8 +467,8 @@ def update_business_settings_api(business_id):
     logo_url = candidate.get("brand_logo_url", settings.brand_logo_url)
     if logo_url is not None and (not isinstance(logo_url, str) or len(logo_url) > 500):
         return {"success": False, "error": "Brand logo URL must be a string of at most 500 characters or null."}, 400
-    if logo_url and not logo_url.startswith(("https://", "http://")):
-        return {"success": False, "error": "Brand logo URL must use HTTP or HTTPS."}, 400
+    if logo_url and not logo_url.startswith("https://"):
+        return {"success": False, "error": "Brand logo URL must use HTTPS."}, 400
     business.name = name
     business.business_type = business_type
     business.address = candidate["address"].strip() or None
@@ -566,12 +566,18 @@ def update_business_menu_item(business_id, menu_id):
     for field, value in values.items():
         setattr(item, field, value)
     if "modifiers_json" in values:
-        from services.allergen_safety import normalize_modifier_key
+        from services.allergen_safety import normalize_modifier_key, record_allergen_audit_event
         from models.allergen import MenuAllergenAssessment
         configured_keys = {normalize_modifier_key(option.get("name")) for option in get_menu_modifiers(item)}
         # Keep base-dish assessments; drop assessments for removed add-ons so stale safety data cannot be reused.
         for assessment in MenuAllergenAssessment.query.filter_by(business_id=business.id, menu_id=item.id).all():
             if assessment.modifier_key and normalize_modifier_key(assessment.modifier_key) not in configured_keys:
+                record_allergen_audit_event(
+                    business.id, user.id, "assessment_removed_addon", "menu_assessment",
+                    assessment.id, f"{item.name} · {assessment.modifier_key}",
+                    {"presence_status": assessment.presence_status, "cross_contact_status": assessment.cross_contact_status, "modifier_key": assessment.modifier_key},
+                    {"removed": True, "reason": "configured_addon_removed"},
+                )
                 db.session.delete(assessment)
     try:
         db.session.commit()
@@ -821,9 +827,16 @@ def list_business_allergen_safety(business_id):
     allergens = Allergen.query.filter_by(business_id=business.id).order_by(Allergen.active.desc(), Allergen.name.asc()).all()
     assessments = MenuAllergenAssessment.query.filter_by(business_id=business.id).order_by(MenuAllergenAssessment.menu_id.asc(), MenuAllergenAssessment.allergen_id.asc(), MenuAllergenAssessment.modifier_key.asc()).all()
     coverage = build_allergen_coverage_report(business.id)
+    import json
+    def _allergen_aliases(item):
+        try:
+            aliases = json.loads(item.aliases_json or "[]")
+        except (TypeError, json.JSONDecodeError):
+            aliases = []
+        return aliases if isinstance(aliases, list) and all(isinstance(value, str) for value in aliases) else []
     return {
         "success": True,
-        "allergens": [{"id": item.id, "code": item.code, "name": item.name, "name_fr": item.name_fr, "aliases": __import__("json").loads(item.aliases_json or "[]"), "active": bool(item.active)} for item in allergens],
+        "allergens": [{"id": item.id, "code": item.code, "name": item.name, "name_fr": item.name_fr, "aliases": _allergen_aliases(item), "active": bool(item.active)} for item in allergens],
         "assessments": [{
             "id": item.id, "menu_id": item.menu_id, "allergen_id": item.allergen_id,
             "modifier_key": normalize_modifier_key(item.modifier_key),
